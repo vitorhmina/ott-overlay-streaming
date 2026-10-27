@@ -1,125 +1,122 @@
-"""Overlay node: simultaneously a TCP server and client (full-duplex)."""
-import logging
+"""Nó overlay: escuta em TCP, liga-se a vizinhos, troca HELLO full-duplex."""
 import socket
 import threading
 import time
 
-from messages import send_msg, recv_msg
+from messages import recv_msg, send_msg
 
-DEFAULT_PORT = 5000
+
+def log(node_id, text):
+    print(f"[{time.strftime('%H:%M:%S')}] [{node_id}] {text}", flush=True)
 
 
 class Peer:
-    """One TCP connection to a neighbour. Sends are serialised by a lock."""
+    """Uma ligação TCP a um vizinho, com a sua thread de leitura."""
 
-    def __init__(self, sock, addr):
-        self.sock = sock
-        self.addr = addr          # (ip, port) of the remote end
-        self.node_id = None       # learned from HELLO
-        self._lock = threading.Lock()
+    def __init__(self, node, sock, addr):
+        self.node, self.sock, self.addr = node, sock, addr
+        self.peer_id = None
+        self.lock = threading.Lock()
 
     def send(self, msg):
-        with self._lock:
+        with self.lock:
             send_msg(self.sock, msg)
 
-    def close(self):
-        try:
-            self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        self.sock.close()
+    def start(self):
+        threading.Thread(target=self._reader, daemon=True).start()
 
-    def __str__(self):
-        return f"{self.node_id or '?'}@{self.addr[0]}:{self.addr[1]}"
+    def _reader(self):
+        try:
+            while True:
+                msg = recv_msg(self.sock)
+                if msg is None:
+                    break
+                self.node.handle(self, msg)
+        except (ConnectionResetError, OSError):
+            pass
+        finally:
+            self.node.remove_peer(self)
+
+    def name(self):
+        return f"{self.peer_id or '?'}@{self.addr[0]}"
 
 
 class Node:
-    def __init__(self, node_id, port=DEFAULT_PORT):
-        self.node_id = node_id
-        self.port = port
-        self.log = logging.getLogger(node_id)
+    def __init__(self, node_id, port):
+        self.node_id, self.port = node_id, port
         self.peers = []
-        self._peers_lock = threading.Lock()
-        self._server = None
+        self.lock = threading.Lock()
 
-    # ---- listening side -------------------------------------------------
-    def start(self):
-        self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._server.bind(("0.0.0.0", self.port))   # not 127.0.0.1!
-        self._server.listen()
-        self.log.info("listening on port %d", self.port)
-        threading.Thread(target=self._accept_loop, daemon=True).start()
+    # ---------- servidor ----------
+    def listen(self):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("0.0.0.0", self.port))
+        srv.listen()
+        log(self.node_id, f"a escutar em 0.0.0.0:{self.port}")
+        threading.Thread(target=self._accept_loop, args=(srv,), daemon=True).start()
 
-    def _accept_loop(self):
+    def _accept_loop(self, srv):
         while True:
-            try:
-                sock, addr = self._server.accept()
-            except OSError:
-                return  # server socket closed
-            self.log.info("incoming connection from %s:%d", *addr)
-            self._add_peer(Peer(sock, addr))
+            sock, addr = srv.accept()
+            self._add_peer(sock, addr)
 
-    # ---- connecting side ------------------------------------------------
-    def connect(self, host, port=DEFAULT_PORT, retries=5, delay=1.0):
-        for attempt in range(1, retries + 1):
+    # ---------- cliente ----------
+    def connect(self, ip, port, retries=5):
+        for i in range(1, retries + 1):
             try:
-                sock = socket.create_connection((host, port), timeout=5)
+                sock = socket.create_connection((ip, port), timeout=3)
                 sock.settimeout(None)
-                break
+                peer = self._add_peer(sock, (ip, port))
+                peer.send({"type": "HELLO", "from": self.node_id})
+                return
             except OSError as e:
-                self.log.warning("connect to %s:%d failed (%s), attempt %d/%d",
-                                 host, port, e, attempt, retries)
-                time.sleep(delay)
-        else:
-            return None
-        peer = Peer(sock, (host, port))
-        self._add_peer(peer)
-        peer.send({"type": "HELLO", "from": self.node_id, "reply": False})
+                log(self.node_id, f"connect {ip}:{port} falhou ({e}), tentativa {i}/{retries}")
+                time.sleep(2)
+        log(self.node_id, f"desisti de ligar a {ip}:{port}")
+
+    # ---------- gestão de vizinhos ----------
+    def _add_peer(self, sock, addr):
+        peer = Peer(self, sock, addr)
+        with self.lock:
+            self.peers.append(peer)
+        log(self.node_id, f"ligação aberta com {addr[0]}")
+        peer.start()
         return peer
 
-    # ---- shared ---------------------------------------------------------
-    def _add_peer(self, peer):
-        with self._peers_lock:
-            self.peers.append(peer)
-        threading.Thread(target=self._reader, args=(peer,), daemon=True).start()
-
-    def _remove_peer(self, peer):
-        with self._peers_lock:
-            if peer in self.peers:
-                self.peers.remove(peer)
-        peer.close()
-
-    def _reader(self, peer):
+    def remove_peer(self, peer):
+        with self.lock:
+            if peer not in self.peers:
+                return
+            self.peers.remove(peer)
         try:
-            while True:
-                self._handle(peer, recv_msg(peer.sock))
-        except (ConnectionError, OSError):
-            self.log.info("connection closed: %s", peer)
-        except Exception:
-            self.log.exception("error on connection %s", peer)
-        finally:
-            self._remove_peer(peer)
-
-    def _handle(self, peer, msg):
-        mtype = msg.get("type")
-        if mtype == "HELLO":
-            peer.node_id = msg.get("from")
-            self.log.info("received HELLO from %s", peer)
-            if not msg.get("reply"):
-                peer.send({"type": "HELLO", "from": self.node_id, "reply": True})
-        else:
-            self.log.warning("unknown message type %r from %s", mtype, peer)
+            peer.sock.close()
+        except OSError:
+            pass
+        log(self.node_id, f"connection closed: {peer.name()}")
 
     def broadcast(self, msg):
-        with self._peers_lock:
+        with self.lock:
             peers = list(self.peers)
         for p in peers:
             try:
                 p.send(msg)
             except OSError:
-                self._remove_peer(p)
+                self.remove_peer(p)
+
+    # ---------- mensagens ----------
+    def handle(self, peer, msg):
+        t = msg.get("type")
+        if t == "HELLO":
+            first = peer.peer_id is None
+            peer.peer_id = msg.get("from")
+            log(self.node_id, f"recebi HELLO de {peer.name()}")
+            if first and not msg.get("reply"):
+                peer.send({"type": "HELLO", "from": self.node_id, "reply": True})
+        else:
+            log(self.node_id, f"mensagem desconhecida de {peer.name()}: {msg}")
 
     def list_peers(self):
-        with self._peers_lock:
-            return [str(p) for p in self.peers]
+        with self.lock:
+            names = [p.name() for p in self.peers]
+        log(self.node_id, f"{len(names)} vizinho(s): {', '.join(names) or '-'}")

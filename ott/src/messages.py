@@ -1,33 +1,30 @@
-"""Wire format: 4-byte big-endian length prefix + UTF-8 JSON body.
-
-TCP is a byte stream, so every message is framed with its length.
-Every message is a dict with at least a "type" field.
-"""
+"""Mensagens de controlo: JSON com prefixo de 4 bytes (tamanho)."""
 import json
 import struct
 
 HEADER = struct.Struct("!I")
-MAX_MSG = 1 << 20  # 1 MiB sanity limit
-
-
-def recv_exact(sock, n):
-    """Read exactly n bytes or raise ConnectionError if the peer closes."""
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise ConnectionError("peer closed connection")
-        buf.extend(chunk)
-    return bytes(buf)
 
 
 def send_msg(sock, msg):
-    data = json.dumps(msg).encode("utf-8")
+    data = json.dumps(msg).encode()
     sock.sendall(HEADER.pack(len(data)) + data)
 
 
+def _recv_exact(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            return None  # o outro lado fechou
+        buf += chunk
+    return buf
+
+
 def recv_msg(sock):
-    (length,) = HEADER.unpack(recv_exact(sock, HEADER.size))
-    if length > MAX_MSG:
-        raise ValueError(f"message too large: {length}")
-    return json.loads(recv_exact(sock, length).decode("utf-8"))
+    """Devolve um dict, ou None se a ligação foi fechada."""
+    head = _recv_exact(sock, HEADER.size)
+    if head is None:
+        return None
+    (size,) = HEADER.unpack(head)
+    data = _recv_exact(sock, size)
+    return None if data is None else json.loads(data.decode())
