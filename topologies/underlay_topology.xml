@@ -1,0 +1,375 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<scenario name="ESR-TP2-full-test">
+  <networks>
+    <network id="11" name="n11" icon="" canvas="0" type="SWITCH">
+      <position x="240" y="191" />
+    </network>
+    <network id="12" name="n12" icon="" canvas="0" type="SWITCH">
+      <position x="127" y="535" />
+    </network>
+    <network id="13" name="n13" icon="" canvas="0" type="SWITCH">
+      <position x="495" y="632" />
+    </network>
+    <network id="14" name="n14" icon="" canvas="0" type="SWITCH">
+      <position x="577" y="135" />
+    </network>
+    <network id="15" name="n15" icon="" canvas="0" type="SWITCH">
+      <position x="892" y="377" />
+    </network>
+  </networks>
+  <devices>
+    <device id="1" name="n1" icon="" canvas="0" type="router" class="" image="">
+      <position x="172" y="420" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="2" name="n2" icon="" canvas="0" type="router" class="" image="">
+      <position x="322" y="267" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="3" name="n3" icon="" canvas="0" type="router" class="" image="">
+      <position x="307" y="497" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="4" name="n4" icon="" canvas="0" type="router" class="" image="">
+      <position x="427" y="369" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="5" name="n5" icon="" canvas="0" type="router" class="" image="">
+      <position x="502" y="216" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="6" name="n6" icon="" canvas="0" type="router" class="" image="">
+      <position x="622" y="344" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="7" name="n7" icon="" canvas="0" type="router" class="" image="">
+      <position x="502" y="510" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="8" name="n8" icon="" canvas="0" type="router" class="" image="">
+      <position x="667" y="497" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="9" name="n9" icon="" canvas="0" type="router" class="" image="">
+      <position x="705" y="229" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="10" name="n10" icon="" canvas="0" type="router" class="" image="">
+      <position x="780" y="369" />
+      <services>
+        <service name="zebra" />
+        <service name="OSPFv2" />
+        <service name="IPForward" />
+      </services>
+    </device>
+    <device id="16" name="n16" icon="" canvas="0" type="host" class="" image="">
+      <position x="960" y="280" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="17" name="n17" icon="" canvas="0" type="PC" class="" image="">
+      <position x="172" y="89" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="18" name="n18" icon="" canvas="0" type="PC" class="" image="">
+      <position x="120" y="191" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="19" name="n19" icon="" canvas="0" type="PC" class="" image="">
+      <position x="60" y="471" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="20" name="n20" icon="" canvas="0" type="PC" class="" image="">
+      <position x="75" y="612" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="21" name="n21" icon="" canvas="0" type="PC" class="" image="">
+      <position x="390" y="663" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="22" name="n22" icon="" canvas="0" type="PC" class="" image="">
+      <position x="585" y="650" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="23" name="n23" icon="" canvas="0" type="PC" class="" image="">
+      <position x="652" y="63" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="24" name="n24" icon="" canvas="0" type="PC" class="" image="">
+      <position x="502" y="76" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="25" name="n25" icon="" canvas="0" type="PC" class="" image="">
+      <position x="892" y="510" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="26" name="n26" icon="" canvas="0" type="host" class="" image="">
+      <position x="230" y="610" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="27" name="n27" icon="" canvas="0" type="PC" class="" image="">
+      <position x="780" y="490" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="28" name="n28" icon="" canvas="0" type="PC" class="" image="">
+      <position x="790" y="150" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="29" name="n29" icon="" canvas="0" type="PC" class="" image="">
+      <position x="350" y="160" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="30" name="n30" icon="" canvas="0" type="PC" class="" image="">
+      <position x="100" y="350" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+    <device id="31" name="n31" icon="" canvas="0" type="PC" class="" image="">
+      <position x="410" y="580" />
+      <services>
+        <service name="DefaultRoute" />
+      </services>
+    </device>
+  </devices>
+  <links>
+    <link node1="1" node2="2">
+      <iface1 id="0" name="eth0" ip4="10.0.1.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.1.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="1" node2="3">
+      <iface1 id="1" name="eth1" ip4="10.0.2.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.2.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="1" node2="4">
+      <iface1 id="2" name="eth2" ip4="10.0.3.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.3.2" ip4_mask="24" />
+      <options delay="10000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="2" node2="4">
+      <iface1 id="1" name="eth1" ip4="10.0.4.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.4.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="2" node2="5">
+      <iface1 id="2" name="eth2" ip4="10.0.5.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.5.2" ip4_mask="24" />
+      <options delay="20000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="4" node2="5">
+      <iface1 id="2" name="eth2" ip4="10.0.6.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.6.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="4" node2="6">
+      <iface1 id="3" name="eth3" ip4="10.0.7.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.7.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="4" node2="7">
+      <iface1 id="4" name="eth4" ip4="10.0.8.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.8.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="5" node2="6">
+      <iface1 id="2" name="eth2" ip4="10.0.9.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.9.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="5" node2="9">
+      <iface1 id="3" name="eth3" ip4="10.0.10.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.10.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="6" node2="7">
+      <iface1 id="2" name="eth2" ip4="10.0.11.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.11.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="6" node2="8">
+      <iface1 id="3" name="eth3" ip4="10.0.12.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.12.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="6" node2="9">
+      <iface1 id="4" name="eth4" ip4="10.0.13.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.13.2" ip4_mask="24" />
+      <options delay="40000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="3" node2="7">
+      <iface1 id="1" name="eth1" ip4="10.0.14.1" ip4_mask="24" />
+      <iface2 id="2" name="eth2" ip4="10.0.14.2" ip4_mask="24" />
+      <options delay="10000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="7" node2="8">
+      <iface1 id="3" name="eth3" ip4="10.0.15.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.15.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="8" node2="10">
+      <iface1 id="2" name="eth2" ip4="10.0.16.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.16.2" ip4_mask="24" />
+      <options delay="5000" bandwidth="1000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="9" node2="10">
+      <iface1 id="2" name="eth2" ip4="10.0.17.1" ip4_mask="24" />
+      <iface2 id="1" name="eth1" ip4="10.0.17.2" ip4_mask="24" />
+      <options delay="30000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="2" node2="11">
+      <iface1 id="3" name="eth3" ip4="10.0.18.1" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="17" node2="11">
+      <iface1 id="0" name="eth0" ip4="10.0.18.10" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="18" node2="11">
+      <iface1 id="0" name="eth0" ip4="10.0.18.11" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="1" node2="12">
+      <iface1 id="3" name="eth3" ip4="10.0.19.1" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="19" node2="12">
+      <iface1 id="0" name="eth0" ip4="10.0.19.10" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="20" node2="12">
+      <iface1 id="0" name="eth0" ip4="10.0.19.11" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="7" node2="13">
+      <iface1 id="4" name="eth4" ip4="10.0.20.1" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="21" node2="13">
+      <iface1 id="0" name="eth0" ip4="10.0.20.10" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="22" node2="13">
+      <iface1 id="0" name="eth0" ip4="10.0.20.11" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="5" node2="14">
+      <iface1 id="4" name="eth4" ip4="10.0.21.1" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="23" node2="14">
+      <iface1 id="0" name="eth0" ip4="10.0.21.10" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="24" node2="14">
+      <iface1 id="0" name="eth0" ip4="10.0.21.11" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="10" node2="15">
+      <iface1 id="2" name="eth2" ip4="10.0.22.1" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="16" node2="15">
+      <iface1 id="0" name="eth0" ip4="10.0.22.10" ip4_mask="24" />
+      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="25" node2="15">
+      <iface1 id="0" name="eth0" ip4="10.0.22.11" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="3" node2="26">
+      <iface1 id="2" name="eth2" ip4="10.0.23.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.23.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="10" node2="27">
+      <iface1 id="3" name="eth3" ip4="10.0.24.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.24.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="9" node2="28">
+      <iface1 id="3" name="eth3" ip4="10.0.25.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.25.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="2" node2="29">
+      <iface1 id="4" name="eth4" ip4="10.0.26.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.26.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="1" node2="30">
+      <iface1 id="4" name="eth4" ip4="10.0.27.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.27.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+    <link node1="7" node2="31">
+      <iface1 id="5" name="eth5" ip4="10.0.28.1" ip4_mask="24" />
+      <iface2 id="0" name="eth0" ip4="10.0.28.2" ip4_mask="24" />
+      <options delay="1000" bandwidth="0" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+    </link>
+  </links>
+</scenario>
