@@ -18,5 +18,6 @@ echo "syntax OK"
 mkdir -p "$TARGET"
 find "$TARGET" -mindepth 1 -delete
 cp src/*.py run_node.sh "$TARGET"/
+[ -d config ] && cp -r config "$TARGET"/
 chmod +x "$TARGET"/run_node.sh "$TARGET"/ott.py
 echo "deployed to $TARGET, code version: $(python3 -B "$TARGET"/ott.py --version)"
