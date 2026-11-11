@@ -67,6 +67,7 @@ auto|start)
     exit 1
   fi
   rm -f "$FIFO"; mkfifo "$FIFO"
+  echo "/opt/ott/run_node.sh --id $ID $ARGS" > /tmp/ott_$ID.cmd
   setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >>$LOG 2>&1" >/dev/null 2>&1 </dev/null &
   echo "$ID arrancou"
   ;;

@@ -44,10 +44,18 @@ if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^n[0-9]+$ ]]; then
       builtin kill "$@"
     fi
   }
-  # mostrar o log do nó em direto
   if [ -z "$OTT_TAIL" ]; then
     export OTT_TAIL=1
-    tail -n 0 -F "/tmp/ott_$(/opt/ott/run_node.sh id).log" 2>/dev/null &
+    OTT_ID=$(/opt/ott/run_node.sh id)
+    if [ -f "/tmp/ott_$OTT_ID.cmd" ]; then
+      echo "== $OTT_ID: comando de arranque =="
+      cat "/tmp/ott_$OTT_ID.cmd"
+      history -s "$(cat /tmp/ott_$OTT_ID.cmd)"     # fica no 'history' e na seta para cima
+      echo "== arranque (registo, vizinhos) =="
+      grep -E "a arrancar|a escutar|registado|vizinhos|eu ligo|à espera|aviso" "/tmp/ott_$OTT_ID.log" | head -n 12
+      echo "== em direto =="
+    fi
+    tail -n 0 -F "/tmp/ott_$OTT_ID.log" 2>/dev/null &
     trap 'builtin kill $(jobs -p) 2>/dev/null' EXIT
   fi
 fi
