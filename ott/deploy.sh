@@ -20,4 +20,5 @@ find "$TARGET" -mindepth 1 -delete
 cp src/*.py run_node.sh "$TARGET"/
 [ -d config ] && cp -r config "$TARGET"/
 chmod +x "$TARGET"/run_node.sh "$TARGET"/ott.py
+for c in routes peers nodes hello play stop; do ln -sf "$TARGET/run_node.sh" /usr/local/bin/$c; done
 echo "deployed to $TARGET, code version: $(python3 -B "$TARGET"/ott.py --version)"
