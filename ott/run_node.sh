@@ -1,10 +1,11 @@
 #!/bin/bash
 # Uso:
 #   run_node.sh --id O1 --bootstrap IP ...   nó em foreground (manual)
-#   run_node.sh auto                         (dentro de um nó) arranca o nó em background
 #   run_node.sh all [SESSAO]                 (no WSL) arranca todos os nós da sessão CORE
+#   run_node.sh auto | start                 (dentro de um nó) arranca o nó em background
+#   run_node.sh kill [clean]                 (dentro de um nó) mata o nó
 #   run_node.sh id                           (dentro de um nó) imprime o id deste nó
-#   routes | peers | nodes | hello | play S/F | stop S/F | probe F   (na consola de um nó; são links para este script)
+#   Na consola de um nó: routes | peers | nodes | hello | play S/F | stop S/F | probe F | start | kill [clean]
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 BOOT=10.0.22.10
 CFG="$DIR/config/underlay_topology_config.json"
@@ -19,8 +20,11 @@ node_id() {
   esac
 }
 
-# --- comandos escritos na consola de um nó ---
+# --- comandos escritos na consola de um nó (links para este script) ---
 case "$(basename "$0")" in
+start)
+  exec "$DIR/run_node.sh" auto
+  ;;
 routes|peers|nodes|hello|play|stop|probe)
   ID=$(node_id); FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
   [ -p "$FIFO" ] || { echo "o nó $ID não está a correr (falta $FIFO)"; exit 1; }
@@ -37,7 +41,20 @@ case "${1:-}" in
 id)
   node_id
   ;;
-auto)
+kill)
+  ID=$(node_id)
+  if [ "${2:-}" = clean ]; then
+    if [ -p /tmp/ott_$ID.in ] && pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
+      echo quit > /tmp/ott_$ID.in
+      echo "$ID: saída limpa (LEAVE enviado)"
+    else
+      echo "$ID: não estava a correr"
+    fi
+  else
+    pkill -f "ott.py --id $ID( |\$)" && echo "$ID: morto (como um crash)" || echo "$ID: não estava a correr"
+  fi
+  ;;
+auto|start)
   ID=$(node_id)
   case $ID in
     S16) ARGS="--config $CFG --serve F1 --serve F2" ;;
@@ -45,8 +62,12 @@ auto)
     *)   ARGS="--bootstrap $BOOT ${EXTRA_ARGS:-}" ;;
   esac
   FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
+  if pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
+    echo "$ID já está a correr (usa 'kill' primeiro)"
+    exit 1
+  fi
   rm -f "$FIFO"; mkfifo "$FIFO"
-  setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >$LOG 2>&1" >/dev/null 2>&1 </dev/null &
+  setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >>$LOG 2>&1" >/dev/null 2>&1 </dev/null &
   echo "$ID arrancou"
   ;;
 all)

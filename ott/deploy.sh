@@ -19,8 +19,6 @@ sys.exit(0 if ok else 1)
 PY
 if python3 -m pyflakes --version >/dev/null 2>&1; then
     python3 -m pyflakes src/*.py || { echo "PYFLAKES: nomes indefinidos ou imports em falta"; exit 1; }
-else
-    echo "(pyflakes não instalado: pip install pyflakes para detetar nomes indefinidos)"
 fi
 echo "syntax OK"
 
@@ -29,18 +27,31 @@ find "$TARGET" -mindepth 1 -delete
 cp src/*.py run_node.sh "$TARGET"/
 [ -d config ] && cp -r config "$TARGET"/
 chmod +x "$TARGET"/run_node.sh "$TARGET"/ott.py
-for c in routes peers nodes hello play stop probe; do ln -sf "$TARGET/run_node.sh" /usr/local/bin/$c; done
+rm -f /usr/local/bin/kill /usr/local/bin/killnode /usr/local/bin/startnode
+for c in routes peers nodes hello play stop probe start; do ln -sf "$TARGET/run_node.sh" /usr/local/bin/$c; done
 
-# mostrar o log do nó em direto em cada consola CORE nova
-if ! grep -q "OTT live log" /etc/bash.bashrc; then
+# bloco do bashrc: substitui sempre o anterior (versão antiga sem marcadores incluída)
+sed -i '/^# OTT live log$/,/^fi$/d' /etc/bash.bashrc
+sed -i '/^# >>> OTT >>>$/,/^# <<< OTT <<<$/d' /etc/bash.bashrc
 cat >> /etc/bash.bashrc << 'EOF'
-# OTT live log
-if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^n[0-9]+$ ]] && [ -z "$OTT_TAIL" ]; then
-  export OTT_TAIL=1
-  tail -n 0 -F "/tmp/ott_$(/opt/ott/run_node.sh id).log" 2>/dev/null &
-  trap 'kill $(jobs -p) 2>/dev/null' EXIT
+# >>> OTT >>>
+if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^n[0-9]+$ ]]; then
+  # 'kill' sem argumentos (ou 'kill clean') mata o nó OTT; com argumentos é o kill normal
+  kill() {
+    if [ $# -eq 0 ] || [ "$1" = clean ]; then
+      /opt/ott/run_node.sh kill "$@"
+    else
+      builtin kill "$@"
+    fi
+  }
+  # mostrar o log do nó em direto
+  if [ -z "$OTT_TAIL" ]; then
+    export OTT_TAIL=1
+    tail -n 0 -F "/tmp/ott_$(/opt/ott/run_node.sh id).log" 2>/dev/null &
+    trap 'builtin kill $(jobs -p) 2>/dev/null' EXIT
+  fi
 fi
+# <<< OTT <<<
 EOF
-fi
 
 echo "deployed to $TARGET, code version: $(python3 -B "$TARGET"/ott.py --version)"
