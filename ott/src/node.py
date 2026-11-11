@@ -22,7 +22,7 @@ import threading
 import time
 
 from messages import recv_msg, send_msg
-from routing import ANNOUNCE_INTERVAL, Router
+from routing import ANNOUNCE_INTERVAL, PING_INTERVAL, Router
 
 HEARTBEAT_INTERVAL = 2.0  # segundos entre HEARTBEATs
 DEAD_AFTER = 6.0          # sem notícias há este tempo -> vizinho morto
@@ -217,13 +217,17 @@ class Node:
 
     # ---------- rotas ----------
     def _route_loop(self):
-        last = 0.0
+        last = last_ping = 0.0
         while True:
             time.sleep(1.0)
             self._do(self.router.tick())
-            if time.time() - last >= ANNOUNCE_INTERVAL:
-                last = time.time()
+            now = time.time()
+            if now - last >= ANNOUNCE_INTERVAL:
+                last = now
                 self._do(self.router.announce_sources())
+            if now - last_ping >= PING_INTERVAL:
+                last_ping = now
+                self._do(self.router.new_pings())
 
     def _do(self, actions):
         for target, msg, exclude in actions:
@@ -303,6 +307,9 @@ class Node:
         elif t == "ANNOUNCE":
             link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
             self._do(self.router.on_announce(msg["from"], msg, link_ms))
+        elif t == "PING":
+            link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
+            self._do(self.router.on_ping(msg["from"], msg, link_ms))
         elif t == "ACTIVATE":
             self._do(self.router.on_activate(msg["from"], msg["server"], msg["flow"]))
         elif t == "DEACTIVATE":

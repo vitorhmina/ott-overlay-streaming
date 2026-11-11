@@ -104,6 +104,10 @@ def main():
                 else:
                     fn = node.router.play if parts[0] == "play" else node.router.stop
                     node._do(fn(*key))
+            elif cmd.split()[:1] == ["probe"]:
+                parts = cmd.split()
+                flow = parts[1].rpartition("/")[2] if len(parts) > 1 else None
+                node._do(node.router.new_pings(flow))
             elif cmd == "quit":
                 break
             elif cmd:

@@ -25,6 +25,7 @@ import threading
 import time
 
 ANNOUNCE_INTERVAL = 5.0
+PING_INTERVAL = 20.0
 ROUTE_TIMEOUT = 3 * ANNOUNCE_INTERVAL   # candidato sem anúncio há este tempo -> expira
 
 
@@ -45,6 +46,8 @@ class Route:
         self.dests = set()
         self.local = False       # este nó consome o fluxo
         self.fwd_seq, self.fwd_key = -1, None
+        self.last_ping = -1                # maior seq de PING já tratada
+        self.ping_seq = int(time.time())   # seq dos PING gerados (servidor); por tempo, sobrevive a reinícios
 
     @property
     def active(self):
@@ -255,3 +258,48 @@ class Router:
                              f"destinos={','.join(dest) or '-':14} "
                              f"estado={'ativa' if r.active else 'inativa':8} alternativas={alt}")
             return lines
+
+        # ---------- PING (etapa 3) ----------
+    def new_pings(self, flow=None):
+        """Servidor: gera um PING por fluxo com destinos ativos (ou só do 'flow' indicado)."""
+        acts = []
+        with self.lock:
+            for r in self.routes.values():
+                if not r.source or (flow and r.flow != flow):
+                    continue
+                name = f"{r.server}/{r.flow}"
+                if not r.dests:
+                    if flow:
+                        self.log(f"{name}: sem destinos ativos, PING não enviado")
+                    continue
+                r.ping_seq += 1
+                msg = {"type": "PING", "from": self.id, "server": r.server, "flow": r.flow,
+                       "seq": r.ping_seq, "ts": time.time(), "path": [self.id], "delay": 0.0}
+                self.log(f"PING {name} #{r.ping_seq} enviado para {','.join(sorted(r.dests))}")
+                acts += [(d, msg, None) for d in sorted(r.dests)]
+        return acts
+
+    def on_ping(self, frm, m, link_ms):
+        server, flow, path = m["server"], m["flow"], m["path"]
+        name = f"{server}/{flow}"
+        with self.lock:
+            r = self.routes.get((server, flow))
+            if r is None:
+                self.log(f"PING de {frm} para fluxo desconhecido {name}")
+                return []
+            if self.id in path or m["seq"] <= r.last_ping:
+                return []                                  # ciclo ou duplicado
+            r.last_ping = m["seq"]
+            path = path + [self.id]
+            delay = m["delay"] + link_ms
+            route = ">".join(path)
+            note = "" if frm == r.origin else f" (aviso: veio de {frm}, a origem atual é {r.origin})"
+            if r.local:
+                elapsed = (time.time() - m["ts"]) * 1000
+                self.log(f"PING {name} #{m['seq']} CHEGOU: {route} "
+                         f"({len(path) - 1} saltos, {delay:.1f} ms somados, "
+                         f"{elapsed:.1f} ms medidos){note}")
+            else:
+                self.log(f"PING {name} #{m['seq']} via {route}{note}")
+            out = dict(m, **{"from": self.id, "path": path, "delay": round(delay, 2)})
+            return [(d, out, None) for d in sorted(r.dests)]
