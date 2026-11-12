@@ -2,10 +2,26 @@
 # Uso:
 #   run_node.sh --id O1 --bootstrap IP ...   nó em foreground (manual)
 #   run_node.sh all [SESSAO]                 (no WSL) arranca todos os nós da sessão CORE
-#   run_node.sh auto | start                 (dentro de um nó) arranca o nó em background
+#   run_node.sh auto                         (dentro de um nó) arranca o nó em background
 #   run_node.sh kill [clean]                 (dentro de um nó) mata o nó
 #   run_node.sh id                           (dentro de um nó) imprime o id deste nó
-#   Na consola de um nó: routes | peers | nodes | hello | play S/F | stop S/F | probe F | start | kill [clean]
+#   Na consola de um nó: escreve 'commands' para ver a lista.
+#
+# TABELA DE COMANDOS (fonte única: 'commands' e o deploy.sh leem estas linhas)
+# formato:  #@ nome|uso|descrição|tipo
+# tipos: node = enviado ao processo do nó pelo FIFO | local = tratado neste script | func = função do bashrc (sem link)
+#@ routes|routes|tabela de rotas (origem, métrica, destinos, estado)|node
+#@ peers|peers|vizinhos ligados, RTT e vizinhos em falta|node
+#@ nodes|nodes|nós registados (só no bootstrapper S16)|node
+#@ hello|hello|envia HELLO a todos os vizinhos|node
+#@ play|play SERVIDOR/FLUXO|ativa um fluxo (ex: play S16/F1)|node
+#@ stop|stop SERVIDOR/FLUXO|desativa um fluxo (ex: stop S16/F1)|node
+#@ probe|probe FLUXO|só no servidor: envia um PING agora (ex: probe F1)|node
+#@ start|start|arranca este nó em background|local
+#@ kill|kill [clean]|mata este nó (clean = saída limpa com LEAVE)|func
+#@ cls|cls|limpa a consola e o histórico de ecrã|local
+#@ commands|commands|lista os comandos disponíveis|local
+
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 BOOT=10.0.22.10
 CFG="$DIR/config/underlay_topology_config.json"
@@ -21,21 +37,39 @@ node_id() {
 }
 
 # --- comandos escritos na consola de um nó (links para este script) ---
-case "$(basename "$0")" in
-start)
-  exec "$DIR/run_node.sh" auto
-  ;;
-routes|peers|nodes|hello|play|stop|probe)
-  ID=$(node_id); FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
-  [ -p "$FIFO" ] || { echo "o nó $ID não está a correr (falta $FIFO)"; exit 1; }
-  START=$(stat -c %s "$LOG")
-  echo "$(basename "$0") $*" > "$FIFO"
-  sleep 0.7
-  # se o tail em direto já está a mostrar o log, não repetir a resposta
-  [ -n "${OTT_TAIL:-}" ] || tail -c +$((START + 1)) "$LOG"
-  exit 0
-  ;;
-esac
+NAME="$(basename "$0")"
+if [ "$NAME" != run_node.sh ]; then
+  KIND=$(grep -m1 "^#@ $NAME|" "$DIR/run_node.sh" | cut -d'|' -f4)
+  case "$KIND" in
+  node)
+    ID=$(node_id); FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
+    [ -p "$FIFO" ] || { echo "o nó $ID não está a correr (falta $FIFO)"; exit 1; }
+    START=$(stat -c %s "$LOG")
+    echo "$NAME $*" > "$FIFO"
+    sleep 0.7
+    # se o tail em direto já está a mostrar o log, não repetir a resposta
+    [ -n "${OTT_TAIL:-}" ] || tail -c +$((START + 1)) "$LOG"
+    exit 0
+    ;;
+  local)
+    case "$NAME" in
+      start) exec "$DIR/run_node.sh" auto ;;
+      cls) printf '\033[H\033[2J\033[3J' ;;
+      commands)
+        echo "Comandos disponíveis em $(node_id):"
+        grep '^#@ ' "$DIR/run_node.sh" | sed 's/^#@ //' | while IFS='|' read -r name usage desc kind; do
+          printf "  %-26s %s\n" "$usage" "$desc"
+        done
+        ;;
+    esac
+    exit 0
+    ;;
+  *)
+    echo "$NAME: comando desconhecido (usa 'commands')"
+    exit 1
+    ;;
+  esac
+fi
 
 case "${1:-}" in
 id)
@@ -54,7 +88,7 @@ kill)
     pkill -f "ott.py --id $ID( |\$)" && echo "$ID: morto (como um crash)" || echo "$ID: não estava a correr"
   fi
   ;;
-auto|start)
+auto)
   ID=$(node_id)
   case $ID in
     S16) ARGS="--config $CFG --serve F1 --serve F2" ;;
