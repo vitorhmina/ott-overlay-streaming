@@ -1,0 +1,65 @@
+===== SETUP (WSL, once per CORE session) =====
+cd /mnt/c/Users/vitor/Documents/GitHub/ESR/ott
+sudo bash deploy.sh
+sudo /opt/ott/run_node.sh all
+(open the node consoles AFTER the deploy)
+
+===== 1. ROUTES ARE BUILT =====
+Console O2:   routes     -> S16/F1 and S16/F2 estado=inativa
+Console O7:   routes     -> S16/F1 origem=O8, 3 hops, alternativas=O6
+
+===== 2. ACTIVATION =====
+Console C19:  play S16/F1
+Console O1:   routes     -> S16/F1 estado=ativa, destinos=C19
+Console O7:   routes     -> destinos=C21,O3
+Console S16:  routes     -> destinos=O10, estado=ativa
+Console C19:  stop S16/F1
+Console O1:   routes     -> back to inativa
+Console C19:  play S16/F1
+
+===== 3. PING =====
+Console S16:  probe F1   -> "PING S16/F1 #... enviado para O10"
+Console O10, O8, O7: log shows "PING S16/F1 #... via S16>O10>..."
+Console C21:  log shows "CHEGOU: S16>O10>O8>O7>C21"
+Console C19:  log shows "CHEGOU: S16>O10>O8>O7>O3>O1>C19"
+Console S16:  probe F2   -> "sem destinos ativos, PING não enviado"
+
+===== 4. FAILOVER =====
+Console O8:   kill clean
+Console O7:   log shows "saiu (LEAVE)" and "origem O8 -> O6"; type routes -> origem=O6
+Console C21:  after ~10 s, CHEGOU path goes through O9 and O6
+Console S16:  nodes      -> O8 "não registado"
+Console O8:   start
+Console O7:   after ~10 s, routes -> origem=O8 again
+
+===== 5. LEAVING STRATEGIES =====
+Console O8:   kill       (crash)
+Console S16:  nodes      -> O8 still "registado há Ns"
+Console O7:   log shows "connection closed: O8"
+Console O8:   start
+
+Console O8:   pkill -STOP -f "ott.py --id O8"      (frozen node)
+Console O7:   after ~6 s log shows "timeout (6s sem resposta): O8"
+Console O8:   pkill -CONT -f "ott.py --id O8"
+
+Console C21:  kill clean
+Console O7:   routes     -> destinos=-, estado=inativa
+Console C21:  start
+Console C21:  play S16/F1
+
+===== 6. SECOND SERVER =====
+Console C21:  play S26/F1
+Console O3:   routes     -> S26/F1 estado=ativa
+Console S26:  probe F1
+Console C21:  log shows CHEGOU for S26/F1 starting with S26>O3>...
+
+===== 7. SERVER DOWN =====
+Console S16:  kill
+Console O10:  after ~15 s log shows "perdi a origem S16" and "rota S16/F1 expirou"
+Console O7:   routes     -> no S16 routes, S26 still there
+Console S16:  start      (routes return after ~10 s)
+
+===== NOTES =====
+- If a chain stays inativa after a restart: on the client run stop S16/F1, then play S16/F1.
+- Clients print CHEGOU every 5 s, so their consoles scroll constantly (normal).
+- Stop everything (WSL): sudo pkill -f ott.py; sudo pkill -f "sleep infinity"
