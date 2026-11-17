@@ -157,7 +157,7 @@ S16/F1  origem=O7  métrica=4 saltos/16.9ms  destinos=(local)  estado=ativa  alt
 ## Stage 3: PING
 
 The server generates a `PING {from, server, flow, seq, ts, path, delay}` every `PING_INTERVAL`
-(5 s, in `src/routing.py`) for each flow that has active destinations, or on demand with `probe F`.
+(X s, in `src/routing.py`) for each flow that has active destinations, or on demand with `probe F`.
 Each node:
 
 1. appends its id to `path` and adds the link delay (RTT/2) to `delay`;
