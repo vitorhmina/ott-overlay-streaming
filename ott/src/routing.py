@@ -248,10 +248,16 @@ class Router:
 
     # ---------- queries ----------
     def destinations(self, server, flow):
-        """Where to forward the flow's data (for stage 4)."""
+        """Neighbors to forward the flow's data to (stage 4)."""
         with self.lock:
             r = self.routes.get((server, flow))
             return set(r.dests) if r and r.active else set()
+
+    def playing(self, server, flow):
+        """Does this node play the flow itself?"""
+        with self.lock:
+            r = self.routes.get((server, flow))
+            return bool(r and r.local)
 
     def table(self):
         with self.lock:

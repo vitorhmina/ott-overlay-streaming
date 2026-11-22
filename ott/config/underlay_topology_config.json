@@ -2,8 +2,8 @@
   "port": 5000,
   "bootstrapper": "S16",
   "nodes": {
-    "S16": {"ip": "10.0.22.10", "serve": ["F1", "F2"], "neighbors": ["O10"]},
-    "S26": {"ip": "10.0.23.2",  "serve": ["F1", "F2"], "neighbors": ["O3"]},
+    "S16": {"ip": "10.0.22.10", "serve": {"F1": "video_a.mjpeg", "F2": "video_b.mjpeg"}, "neighbors": ["O10"]},
+    "S26": {"ip": "10.0.23.2",  "serve": {"F1": "video_c.mjpeg", "F2": "video_d.mjpeg"}, "neighbors": ["O3"]},
 
     "O1":  {"ip": "10.0.1.1",  "neighbors": ["O2", "O3", "O4", "C19", "C20", "C30"]},
     "O2":  {"ip": "10.0.1.2",  "neighbors": ["O1", "O4", "O5", "C17", "C18", "C29"]},

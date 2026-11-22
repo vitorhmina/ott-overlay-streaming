@@ -7,10 +7,12 @@ Usage:
     topo.py CONFIG args ID     ott.py arguments for node ID
     topo.py CONFIG boot        bootstrapper id
     topo.py CONFIG ip ID       node ID's IP in the config
+    topo.py CONFIG port ID     node ID's TCP port
 
 Fields used (besides ip/port/neighbors, which bootstrap.py reads):
     "bootstrapper": "S16"      node that reads the config (default: first node with "serve")
-    "serve": ["F1", "F2"]      flows served by this node
+    "serve": {"F1": "a.mjpeg"} flows served by this node and their video (a list of flow
+                               names announces them without video)
     "play":  ["S16/F1"]        flows this client activates at startup
 """
 import json
@@ -62,8 +64,9 @@ def args_for(cfg, path, nid):
     else:
         b = nodes[boot]
         args += ["--bootstrap", f"{b['ip']}:{b.get('port', default_port)}"]
-    for flow in info.get("serve", []):
-        args += ["--serve", flow]
+    serve = info.get("serve", [])
+    for flow in serve:
+        args += ["--serve", f"{flow}={serve[flow]}" if isinstance(serve, dict) else flow]
     for item in info.get("play", []):
         args += ["--play", item]
     return " ".join(args)
@@ -80,6 +83,8 @@ def main():
         print(bootstrapper(cfg))
     elif cmd == "ip" and len(sys.argv) > 3:
         print(cfg["nodes"][sys.argv[3]]["ip"])
+    elif cmd == "port" and len(sys.argv) > 3:
+        print(cfg["nodes"][sys.argv[3]].get("port", cfg.get("port", 5000)))
     elif cmd == "args" and len(sys.argv) > 3:
         if sys.argv[3] not in cfg["nodes"]:
             sys.exit(f"{sys.argv[3]} is not in {path}")

@@ -26,6 +26,7 @@ mkdir -p "$TARGET"
 find "$TARGET" -mindepth 1 -delete
 cp src/*.py run_node.sh "$TARGET"/
 [ -d config ] && cp -r config "$TARGET"/
+[ -d media ] && cp -r media "$TARGET"/
 chmod +x "$TARGET"/run_node.sh "$TARGET"/ott.py
 
 # command links: remove the old ones, create one per '#@' entry in run_node.sh
@@ -44,6 +45,8 @@ cat >> /etc/bash.bashrc << 'EOF'
 # >>> OTT >>>
 # only in CORE nodes that are in the active config (the id comes from the node's IPs)
 if [ -n "$PS1" ] && [ -x /opt/ott/run_node.sh ] && OTT_ID=$(/opt/ott/run_node.sh id) && [ -n "$OTT_ID" ]; then
+  # display for the video window ('watch'): use WSLg's when the console has none
+  if [ -z "${DISPLAY:-}" ] && [ -S /tmp/.X11-unix/X0 ]; then export DISPLAY=:0; fi
   # 'kill' with no arguments (or 'kill clean') kills the OTT node; with arguments it is the normal kill
   kill() {
     if [ $# -eq 0 ] || [ "$1" = clean ]; then

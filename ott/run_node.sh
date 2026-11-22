@@ -19,10 +19,12 @@
 #@ routes|routes|route table (origin, metric, destinations, state)|node
 #@ peers|peers|connected neighbors, RTT and missing neighbors|node
 #@ nodes|nodes|registered nodes (bootstrapper only)|node
+#@ video|video|video packets received and forwarded per flow, frames played|node
 #@ hello|hello|send HELLO to every neighbor|node
 #@ play|play SERVER/FLOW|activate a flow (e.g. play S16/F1)|node
 #@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S16/F1)|node
 #@ probe|probe FLOW|server only: send a PING now (e.g. probe F1)|node
+#@ watch|watch SERVER/FLOW|play a flow in a window (e.g. watch S16/F1; add --headless without a display)|local
 #@ start|start|start this node in the background|local
 #@ kill|kill [clean]|kill this node (clean = leave cleanly with LEAVE)|func
 #@ cls|cls|clear the console and its scrollback|local
@@ -109,6 +111,12 @@ if [ "$NAME" != run_node.sh ]; then
   local)
     case "$NAME" in
       start) exec "$DIR/run_node.sh" auto ;;
+      watch)
+        ID=$(node_id)
+        [ -n "$ID" ] || { echo "this node is not in $CFG"; exit 1; }
+        PORT=$(python3 -B "$DIR/topo.py" "$CFG" port "$ID")
+        exec python3 -B "$DIR/player.py" "$@" --port $((PORT + 2))
+        ;;
       cls) printf '\033[H\033[2J\033[3J' ;;
       commands)
         echo "Commands available on $(node_id):"

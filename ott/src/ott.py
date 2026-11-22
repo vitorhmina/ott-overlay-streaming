@@ -8,11 +8,12 @@ Other nodes (ask the bootstrapper for their neighbors):
 Manual mode (no bootstrapper):
     python3 ott.py --id O1 --connect 10.0.10.10 [--connect IP ...]
 
-Routes: --serve FLOW (repeatable) announces a flow as its server;
+Routes: --serve FLOW[=FILE] (repeatable) announces a flow as its server and streams the
+    MJPEG FILE (a name in media/ or a path) to the clients that play it;
     --play SERVER/FLOW activates the flow as soon as its route is announced (client);
     --metric hops|delay picks the route metric.
 
-Console commands: hello, peers, nodes (bootstrapper only), routes,
+Console commands: hello, peers, nodes (bootstrapper only), routes, video,
                   play [S/F], stop [S/F], probe F (server only), quit
 """
 import argparse
@@ -47,8 +48,8 @@ def main():
                     help="bootstrapper address to get the neighbors from")
     ap.add_argument("--connect", action="append", default=[], metavar="IP[:PORT]",
                     help="manual mode: neighbor to connect to (repeatable)")
-    ap.add_argument("--serve", action="append", default=[], metavar="FLOW",
-                    help="this node serves FLOW (repeatable)")
+    ap.add_argument("--serve", action="append", default=[], metavar="FLOW[=FILE]",
+                    help="this node serves FLOW, streaming the MJPEG FILE (repeatable)")
     ap.add_argument("--play", action="append", default=[], metavar="SERVER/FLOW",
                     help="client: activate this flow once its route exists (repeatable)")
     ap.add_argument("--metric", choices=["hops", "delay"], default="hops")
@@ -75,8 +76,18 @@ def main():
     log(args.id, f"starting, code version {code_version()} "
                  f"({pathlib.Path(__file__).resolve().parent})")
     node = Node(args.id, args.port, bootstrapper, args.metric)
-    for flow in args.serve:
-        node.router.add_source(flow)
+    for item in args.serve:
+        flow, _, name = item.partition("=")
+        if not name:
+            node.router.add_source(flow)          # announced only, no video
+            continue
+        here = pathlib.Path(__file__).resolve().parent     # media/ next to ott.py when deployed,
+        path = next((c for c in (pathlib.Path(name), here / "media" / name,    # ../media in the repo
+                                 here.parent / "media" / name) if c.exists()), pathlib.Path(name))
+        try:
+            node.add_video(flow, path)
+        except (OSError, ValueError) as e:
+            sys.exit(f"--serve {item}: {e}")
     for item in args.play:
         s, _, f = item.partition("/")
         if not f:
@@ -96,6 +107,8 @@ def main():
                 node.list_nodes()
             elif cmd == "routes":
                 node.list_routes()
+            elif cmd == "video":
+                node.list_video()
             elif cmd.split()[:1] in (["play"], ["stop"]):
                 parts = cmd.split()
                 key = node.router.resolve(parts[1] if len(parts) > 1 else None)
@@ -111,7 +124,7 @@ def main():
             elif cmd == "quit":
                 break
             elif cmd:
-                print("commands: hello, peers, nodes, routes, play, stop, probe, quit", flush=True)
+                print("commands: hello, peers, nodes, routes, video, play, stop, probe, quit", flush=True)
     except KeyboardInterrupt:
         pass
     node.leave()

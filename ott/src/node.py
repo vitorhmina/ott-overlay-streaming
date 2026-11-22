@@ -14,12 +14,20 @@ reach a short-lived REGISTER/LEAVE connection.
 Links this node opened are reopened automatically when they drop and the neighbor returns.
 Routes (stage 2) and PING (stage 3) live in routing.py; the Node only carries the messages
 and executes the actions the Router returns.
+
+Video (stage 4, see video.py): data travels over UDP on port+1. Servers stream each served
+flow while its route has destinations; every node forwards the packets to its route's
+destinations, and nodes that play the flow rebuild the frames, log fps/losses/delay and pass
+the frames to local viewers (player.py), which connect to 127.0.0.1 on port+2.
 """
 import os
 import socket
+import struct
+import sys
 import threading
 import time
 
+import video
 from messages import recv_msg, send_msg
 from routing import ANNOUNCE_INTERVAL, PING_INTERVAL, Router
 from topo import local_ips
@@ -31,10 +39,22 @@ DEFAULT_PORT = 5000
 HEARTBEAT_INTERVAL = 2.0  # seconds between HEARTBEATs
 DEAD_AFTER = 6.0          # silent for this long -> neighbor is dead
 RECONNECT_EVERY = 3.0     # seconds between reconnect / register attempts
+VIDEO_REPORT = 5.0        # seconds between video statistics lines
+FRAME_LEN = struct.Struct("!I")   # frame length prefix on the viewer connection
+
+
+_print_lock = threading.Lock()
+
+
+def out(text):
+    """Print one line; a single write under a lock, so threads never mix lines."""
+    with _print_lock:
+        sys.stdout.write(text + "\n")
+        sys.stdout.flush()
 
 
 def log(node_id, text):
-    print(f"[{time.strftime('%H:%M:%S')}] [{node_id}] {text}", flush=True)
+    out(f"[{time.strftime('%H:%M:%S')}] [{node_id}] {text}")
 
 
 class Peer:
@@ -47,6 +67,7 @@ class Peer:
         self.transient = False        # short REGISTER/LEAVE connection, not a neighbor
         self.last_seen = time.time()  # last message received
         self.rtt_ms = None            # measured with HEARTBEAT/HEARTBEAT_ACK
+        self.data_port = None         # neighbor's UDP video port (sent in HELLO)
         self.lock = threading.Lock()
 
     def send(self, msg):
@@ -83,10 +104,25 @@ class Node:
         self.expected = {}                # id -> (ip, port): neighbors given by the bootstrapper
         self.lock = threading.Lock()
         self.router = Router(node_id, lambda t: log(node_id, t), metric)
+        self.data_port, self.viewer_port = port + 1, port + 2
+        self.videos = {}                  # served flow -> list of JPEG frames
+        self.udp = None
+        self.rebuild = {}                 # "S/F" -> video.Reassembler
+        self.stats = {}                   # "S/F" -> statistics of the current report
+        self.viewers = {}                 # "S/F" -> sockets of local viewers
+        self.watch_only = set()           # (server, flow) activated by a viewer, not by 'play'
+        self.counters = {}                # "S/F" -> {"rx": packets, "fwd": packets, "played": frames}
+        self.last_report = time.time()
+
+    def add_video(self, flow, path):
+        """Serve FLOW, streaming the MJPEG file at path."""
+        self.router.add_source(flow)
+        self.videos[flow] = video.read_mjpeg(path)
 
     def start(self, targets=(), bootstrap_addr=None):
         self.targets = list(targets)
         self._listen()
+        self._start_video()
         threading.Thread(target=self._heartbeat_loop, daemon=True).start()
         threading.Thread(target=self._reconnect_loop, daemon=True).start()
         threading.Thread(target=self._route_loop, daemon=True).start()
@@ -185,7 +221,7 @@ class Node:
             return str(e)
         sock.settimeout(None)
         peer = self._add_peer(sock, (ip, port), target)
-        peer.send({"type": "HELLO", "from": self.node_id})
+        peer.send({"type": "HELLO", "from": self.node_id, "data_port": self.data_port})
         return None
 
     def _reconnect_loop(self):
@@ -236,6 +272,7 @@ class Node:
             if now - last_ping >= PING_INTERVAL:
                 last_ping = now
                 self.apply(self.router.new_pings())
+            self._video_report(now)
 
     def apply(self, actions):
         """Execute the (target, message, exclude) actions returned by the Router."""
@@ -258,7 +295,7 @@ class Node:
     def list_routes(self):
         log(self.node_id, "route table:")
         for line in self.router.table() or ["    (empty)"]:
-            print(line, flush=True)
+            out(line)
 
     # ---------- neighbor management ----------
     def _add_peer(self, sock, addr, target=None):
@@ -309,9 +346,11 @@ class Node:
         if t == "HELLO":
             first = peer.peer_id is None
             peer.peer_id = msg.get("from")
+            peer.data_port = msg.get("data_port", peer.data_port)
             log(self.node_id, f"HELLO from {peer.name()}")
             if first and not msg.get("reply"):
-                peer.send({"type": "HELLO", "from": self.node_id, "reply": True})
+                peer.send({"type": "HELLO", "from": self.node_id, "reply": True,
+                           "data_port": self.data_port})
         elif t == "HEARTBEAT":
             peer.send({"type": "HEARTBEAT_ACK", "from": self.node_id, "ts": msg["ts"]})
         elif t == "HEARTBEAT_ACK":
@@ -360,12 +399,12 @@ class Node:
         now = time.time()
         for p in peers:
             rtt = f"{p.rtt_ms:.1f} ms" if p.rtt_ms is not None else "?"
-            print(f"    {p.name():22} rtt={rtt:10} seen {now - p.last_seen:.1f}s ago", flush=True)
+            out(f"    {p.name():22} rtt={rtt:10} seen {now - p.last_seen:.1f}s ago")
         if self.expected:
             connected = {p.peer_id for p in peers}
             missing = [nid for nid in self.expected if nid not in connected]
             if missing:
-                print(f"    missing: {', '.join(missing)}", flush=True)
+                out(f"    missing: {', '.join(missing)}")
 
     def list_nodes(self):
         if not self.bootstrapper:
@@ -373,4 +412,165 @@ class Node:
             return
         log(self.node_id, f"nodes in {self.bootstrapper.path}:")
         for line in self.bootstrapper.summary():
-            print(line, flush=True)
+            out(line)
+
+    # ---------- video (stage 4) ----------
+    def _start_video(self):
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("0.0.0.0", self.data_port))
+        threading.Thread(target=self._data_loop, daemon=True).start()
+        for flow in self.videos:
+            threading.Thread(target=self._stream, args=(flow,), daemon=True).start()
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", self.viewer_port))
+        srv.listen()
+        threading.Thread(target=self._viewer_accept, args=(srv,), daemon=True).start()
+        served = ", ".join(f"{f} ({len(v)} frames)" for f, v in self.videos.items())
+        log(self.node_id, f"video: UDP {self.data_port}, viewers on 127.0.0.1:{self.viewer_port}"
+                          + (f", serving {served}" if served else ""))
+
+    def _stream(self, flow):
+        """Server: play the file in a loop, sending each frame to the route's destinations."""
+        frames, name = self.videos[flow], f"{self.node_id}/{flow}"
+        while True:
+            now = time.time()
+            tick = int(now * video.FPS)           # live channel: the frame depends on the time
+            dests = self.router.destinations(self.node_id, flow)
+            if dests:
+                pkts = list(video.packets(name, tick % 2**32, frames[tick % len(frames)], now))
+                for d in sorted(dests):
+                    self._send_data(d, pkts)
+                self._count(name, "fwd", len(pkts) * len(dests))
+            time.sleep(max(0.0, (tick + 1) / video.FPS - time.time()))
+
+    def _send_data(self, dest, pkts):
+        with self.lock:
+            peer = next((p for p in self.peers if p.peer_id == dest and not p.transient), None)
+        if peer is None or peer.data_port is None:
+            return
+        for pkt in pkts:
+            try:
+                self.udp.sendto(pkt, (peer.addr[0], peer.data_port))
+            except OSError:
+                return
+
+    def _data_loop(self):
+        """Forward every packet along the route; rebuild frames of flows played here."""
+        while True:
+            try:
+                pkt, _ = self.udp.recvfrom(65535)
+                name, frame_no, part, parts, ts, ttl, payload = video.parse(pkt)
+            except (OSError, ValueError, UnicodeDecodeError):
+                continue
+            server, _, flow = name.partition("/")
+            self._count(name, "rx")
+            dests = self.router.destinations(server, flow) if ttl > 1 else set()
+            if dests:
+                fwd = video.with_ttl(pkt, ttl - 1)
+                for d in sorted(dests):
+                    self._send_data(d, [fwd])
+                self._count(name, "fwd", len(dests))
+            if self.router.playing(server, flow):
+                jpeg = self.rebuild.setdefault(name, video.Reassembler()).add(
+                    frame_no, part, parts, payload)
+                if jpeg is not None:
+                    self._got_frame(name, frame_no, ts, jpeg)
+
+    def _got_frame(self, name, frame_no, ts, jpeg):
+        st = self.stats.setdefault(name, {"frames": 0, "lost": 0, "delay": 0.0,
+                                          "last": None, "live": False, "since": 0.0})
+        if not st["frames"]:
+            st["since"] = time.time()             # first frame of this report
+        if st["last"] is not None and 0 < frame_no - st["last"] < 1000:
+            st["lost"] += frame_no - st["last"] - 1
+        st["last"] = frame_no
+        st["frames"] += 1
+        self._count(name, "played")
+        st["delay"] += (time.time() - ts) * 1000
+        with self.lock:
+            conns = list(self.viewers.get(name, ()))
+        for c in conns:
+            try:
+                c.sendall(FRAME_LEN.pack(len(jpeg)) + jpeg)
+            except OSError:
+                self._drop_viewer(name, c)
+
+    def _count(self, name, what, n=1):
+        c = self.counters.setdefault(name, {"rx": 0, "fwd": 0, "played": 0})
+        c[what] += n
+
+    def list_video(self):
+        log(self.node_id, "video packets per flow (since start):")
+        for name, c in sorted(self.counters.items()):
+            out(f"    {name:8} received={c['rx']:<8} forwarded={c['fwd']:<8} frames played={c['played']}")
+        if not self.counters:
+            out("    (none)")
+
+    def _video_report(self, now):
+        """Every VIDEO_REPORT seconds, log the reception statistics of each played flow."""
+        span = now - self.last_report
+        if span < VIDEO_REPORT:
+            return
+        self.last_report = now
+        for name, st in list(self.stats.items()):
+            if st["frames"]:
+                fps = st["frames"] / max(now - st["since"], 1 / video.FPS)
+                log(self.node_id, f"VIDEO {name}: {st['frames']} frames ({fps:.1f} fps), "
+                                  f"{st['lost']} lost, delay {st['delay'] / st['frames']:.1f} ms")
+                st["live"] = True
+            elif st["live"]:
+                log(self.node_id, f"VIDEO {name}: no frames for {span:.0f}s")
+                st["live"] = False
+            st["frames"], st["lost"], st["delay"] = 0, 0, 0.0
+
+    # ---------- local viewers (player.py) ----------
+    def _viewer_accept(self, srv):
+        while True:
+            conn, _ = srv.accept()
+            threading.Thread(target=self._viewer, args=(conn,), daemon=True).start()
+
+    def _viewer(self, conn):
+        """One local viewer: WATCH {server, flow}, then frames until it disconnects."""
+        try:
+            msg = recv_msg(conn)
+        except (OSError, ValueError):
+            msg = None
+        if not msg or msg.get("type") != "WATCH" or "/" not in str(msg.get("flow")):
+            conn.close()
+            return
+        name = msg["flow"]
+        key = tuple(name.split("/", 1))
+        conn.settimeout(1.0)                      # a stuck viewer must not block the data path
+        with self.lock:
+            self.viewers.setdefault(name, set()).add(conn)
+        if key not in self.router.want:
+            self.watch_only.add(key)
+            self.apply(self.router.play(*key))
+        log(self.node_id, f"viewer opened for {name}")
+        while True:                               # wait until the viewer closes
+            try:
+                if not conn.recv(1):
+                    break
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+        self._drop_viewer(name, conn)
+
+    def _drop_viewer(self, name, conn):
+        with self.lock:
+            conns = self.viewers.get(name, set())
+            if conn not in conns:
+                return
+            conns.discard(conn)
+            last = not conns
+        try:
+            conn.close()
+        except OSError:
+            pass
+        log(self.node_id, f"viewer closed for {name}")
+        key = tuple(name.split("/", 1))
+        if last and key in self.watch_only:
+            self.watch_only.discard(key)
+            self.apply(self.router.stop(*key))
