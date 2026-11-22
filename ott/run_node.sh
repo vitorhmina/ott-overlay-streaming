@@ -1,8 +1,13 @@
 #!/bin/bash
 # Uso:
 #   run_node.sh --id O1 --bootstrap IP ...   nó em foreground (manual)
-#   run_node.sh all [SESSAO]                 (no WSL) arranca todos os nós da sessão CORE
+#   run_node.sh all [CONFIG] [SESSAO]        (no WSL) arranca todos os nós da config que existem
+#                                            na sessão CORE; CONFIG = nome em config/ ou caminho
 #   run_node.sh auto                         (dentro de um nó) arranca o nó em background
+#
+# O id de cada nó e o seu papel (bootstrapper, serve, play) vêm da config: um nó é o
+# da config que tem um dos seus IPs (ver topo.py). A config ativa é a dada ao 'all'
+# (guardada em /tmp/ott_config), ou $OTT_CONFIG, ou a da topologia underlay.
 #   run_node.sh kill [clean]                 (dentro de um nó) mata o nó
 #   run_node.sh id                           (dentro de um nó) imprime o id deste nó
 #   Na consola de um nó: escreve 'commands' para ver a lista.
@@ -12,7 +17,7 @@
 # tipos: node = enviado ao processo do nó pelo FIFO | local = tratado neste script | func = função do bashrc (sem link)
 #@ routes|routes|tabela de rotas (origem, métrica, destinos, estado)|node
 #@ peers|peers|vizinhos ligados, RTT e vizinhos em falta|node
-#@ nodes|nodes|nós registados (só no bootstrapper S16)|node
+#@ nodes|nodes|nós registados (só no bootstrapper)|node
 #@ hello|hello|envia HELLO a todos os vizinhos|node
 #@ play|play SERVIDOR/FLUXO|ativa um fluxo (ex: play S16/F1)|node
 #@ stop|stop SERVIDOR/FLUXO|desativa um fluxo (ex: stop S16/F1)|node
@@ -23,20 +28,24 @@
 #@ commands|commands|lista os comandos disponíveis|local
 
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-BOOT=10.0.22.10
-CFG="$DIR/config/underlay_topology_config.json"
+
+# nome (cenario1) ou caminho de uma config -> caminho absoluto
+resolve_cfg() {
+  case "$1" in
+    */*|*.json) readlink -f "$1" ;;
+    *) echo "$DIR/config/$1.json" ;;
+  esac
+}
+if [ -n "${OTT_CONFIG:-}" ]; then
+  CFG=$(resolve_cfg "$OTT_CONFIG")
+elif [ -f /tmp/ott_config ]; then
+  CFG=$(cat /tmp/ott_config)
+else
+  CFG="$DIR/config/underlay_topology_config.json"
+fi
 
 node_id() {
-  # hostname já com o id (S1, O1, C1, como nos cenários 1/2) -> usa-o tal como está
-  if [[ "$(hostname)" =~ ^[SOC][0-9]+$ ]]; then hostname; return; fi
-  # topologia underlay: n16/n26 = servidores, n1..n10 = nós overlay, restantes = clientes
-  N=$(hostname | tr -dc 0-9)
-  case $N in
-    16) echo S16 ;;
-    26) echo S26 ;;
-    [1-9]|10) echo O$N ;;
-    *) echo C$N ;;
-  esac
+  python3 -B "$DIR/topo.py" "$CFG" id 2>/dev/null
 }
 
 # --- comandos escritos na consola de um nó (links para este script) ---
@@ -80,6 +89,7 @@ id)
   ;;
 kill)
   ID=$(node_id)
+  [ -n "$ID" ] || { echo "este nó não está em $CFG"; exit 1; }
   if [ "${2:-}" = clean ]; then
     if [ -p /tmp/ott_$ID.in ] && pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
       echo quit > /tmp/ott_$ID.in
@@ -93,38 +103,55 @@ kill)
   ;;
 auto)
   ID=$(node_id)
-  case $ID in
-    S16) ARGS="--config $CFG --serve F1 --serve F2" ;;
-    S26) ARGS="--bootstrap $BOOT --serve F1 --serve F2" ;;
-    *)   ARGS="--bootstrap $BOOT ${EXTRA_ARGS:-}" ;;
-  esac
+  [ -n "$ID" ] || { echo "este nó não está em $CFG"; exit 1; }
+  ARGS="$(python3 -B "$DIR/topo.py" "$CFG" args "$ID") ${EXTRA_ARGS:-}"
   FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
   if pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
     echo "$ID já está a correr (usa 'kill' primeiro)"
     exit 1
   fi
   rm -f "$FIFO"; mkfifo "$FIFO"
-  echo "/opt/ott/run_node.sh --id $ID $ARGS" > /tmp/ott_$ID.cmd
+  echo "$DIR/run_node.sh --id $ID $ARGS" > /tmp/ott_$ID.cmd
   setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >>$LOG 2>&1" >/dev/null 2>&1 </dev/null &
   echo "$ID arrancou"
   ;;
 all)
-  pkill -f ott.py; sleep 1; rm -f /tmp/ott_* /tmp/all.out
-  SESS=${2:-$(ls -d /tmp/pycore.* | head -1)}
+  # argumentos por qualquer ordem: uma pasta é a sessão CORE, o resto é a config
+  SESS=
+  for a in "${@:2}"; do
+    if [ -d "$a" ]; then SESS=$a; else CFG=$(resolve_cfg "$a"); fi
+  done
+  SESS=${SESS:-$(ls -d /tmp/pycore.* 2>/dev/null | head -1)}
+  [ -f "$CFG" ] || { echo "config não encontrada: $CFG"; exit 1; }
+  [ -d "$SESS" ] || { echo "sessão CORE não encontrada (/tmp/pycore.*)"; exit 1; }
+  echo "config: $CFG"
   echo "sessão CORE: $SESS"
+  pkill -f ott.py; sleep 1; rm -f /tmp/ott_* /tmp/all.out
+  echo "$CFG" > /tmp/ott_config
+
+  # cada nó da sessão descobre o seu id; os que não estão na config ficam de fora
+  BOOT_ID=$(python3 -B "$DIR/topo.py" "$CFG" boot)
+  BOOT_SOCK=; OTHERS=(); N=0
+  for s in "$SESS"/*; do
+    [ -S "$s" ] || continue
+    id=$(vcmd -c "$s" -- "$DIR/run_node.sh" id 2>/dev/null)
+    [ -n "$id" ] || continue
+    N=$((N + 1))
+    if [ "$id" = "$BOOT_ID" ]; then BOOT_SOCK=$s; else OTHERS+=("$s"); fi
+  done
+  [ -n "$BOOT_SOCK" ] || { echo "o bootstrapper $BOOT_ID não está nesta sessão (config errada?)"; exit 1; }
+
   run() {
-    echo "a lançar n$1 ..."
-    vcmd -c "$SESS/n$1" -- env EXTRA_ARGS="$2" bash -c "$DIR/run_node.sh auto; exec sleep infinity" >>/tmp/all.out 2>&1 </dev/null &
+    echo "a lançar $(basename "$1") ..."
+    vcmd -c "$1" -- bash -c "$DIR/run_node.sh auto; exec sleep infinity" >>/tmp/all.out 2>&1 </dev/null &
     sleep 0.3
   }
-  run 16 ""; sleep 2
-  for n in 1 2 3 4 5 6 7 8 9 10 26; do run $n ""; done
-  for n in 17 18 19 20 22 23 24 25 27 28 29 30 31; do run $n ""; done
-  run 21 "--play S16/F1"
+  run "$BOOT_SOCK"; sleep 2
+  for s in "${OTHERS[@]}"; do run "$s"; done
   sleep 5
   echo "--- resposta dos nós ---"
   cat /tmp/all.out
-  echo "--- $(ls /tmp/ott_*.log 2>/dev/null | wc -l) logs, $(pgrep -fc ott.py) processos (esperado: 26 e 26) ---"
+  echo "--- $(ls /tmp/ott_*.log 2>/dev/null | wc -l) logs, $(pgrep -fc ott.py) processos (esperado: $N e $N) ---"
   ;;
 *)
   exec python3 -B "$DIR/ott.py" "$@"

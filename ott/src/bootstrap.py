@@ -10,6 +10,7 @@ Formato do ficheiro (ver config/cenario1.json):
   }
 }
 As ligações são tornadas simétricas: se A lista B, B fica também com A.
+Os campos "bootstrapper", "serve" e "play" são lidos pelo topo.py (arranque dos nós).
 """
 import json
 import threading

@@ -42,7 +42,8 @@ sed -i '/^# OTT live log$/,/^fi$/d' /etc/bash.bashrc
 sed -i '/^# >>> OTT >>>$/,/^# <<< OTT <<<$/d' /etc/bash.bashrc
 cat >> /etc/bash.bashrc << 'EOF'
 # >>> OTT >>>
-if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^(n|[SOC])[0-9]+$ ]]; then
+# só nos nós CORE que estão na config ativa (o id vem dos IPs do nó)
+if [ -n "$PS1" ] && [ -x /opt/ott/run_node.sh ] && OTT_ID=$(/opt/ott/run_node.sh id) && [ -n "$OTT_ID" ]; then
   # 'kill' sem argumentos (ou 'kill clean') mata o nó OTT; com argumentos é o kill normal
   kill() {
     if [ $# -eq 0 ] || [ "$1" = clean ]; then
@@ -53,7 +54,6 @@ if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^(n|[SOC])[0-9]+$ ]]; then
   }
   if [ -z "$OTT_TAIL" ]; then
     export OTT_TAIL=1
-    OTT_ID=$(/opt/ott/run_node.sh id)
     if [ -f "/tmp/ott_$OTT_ID.cmd" ]; then
       echo "== $OTT_ID: comando de arranque =="
       cat "/tmp/ott_$OTT_ID.cmd"

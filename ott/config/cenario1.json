@@ -1,7 +1,8 @@
 {
   "port": 5000,
+  "bootstrapper": "S1",
   "nodes": {
-    "S1": {"ip": "10.0.10.10", "neighbors": ["O1"]},
+    "S1": {"ip": "10.0.10.10", "serve": ["F1", "F2"], "neighbors": ["O1"]},
     "O1": {"ip": "10.0.11.10", "neighbors": ["S1", "C1", "C2"]},
     "C1": {"ip": "10.0.12.10", "neighbors": ["O1"]},
     "C2": {"ip": "10.0.13.10", "neighbors": ["O1"]}

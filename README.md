@@ -21,9 +21,22 @@ Practical assignment 2 for Engenharia de Serviços em Rede, MSc in Informatics E
 | Overlay | O1 – O10 | Intermediate nodes that forward and replicate the flows |
 | Clients | C17 – C31 | Attached to O1, O2, O5, O7, O9 and O10 |
 
-Node ids come from the CORE hostname: `n16` → S16, `n26` → S26, `n1`…`n10` → O1…O10, everything else → C*n*.
-
 `topologies/cenario1.xml` with `ott/config/cenario1.json` is scenario 1 (one server, one overlay node, two clients). `ott/config/cenario2.json` describes scenario 2, which has no CORE topology yet.
+
+Each config lists the overlay nodes with their IP and neighbours, and says which node is the bootstrapper, which flows each server serves and which flows a client plays at startup:
+
+```json
+{
+  "port": 5000,
+  "bootstrapper": "S16",
+  "nodes": {
+    "S16": {"ip": "10.0.22.10", "serve": ["F1", "F2"], "neighbors": ["O10"]},
+    "C21": {"ip": "10.0.20.10", "play": ["S16/F1"], "neighbors": ["O7"]}
+  }
+}
+```
+
+A CORE node knows which overlay node it is by finding one of its own IPs in the config. CORE nodes that are not in the config (plain routers, for example) are left alone.
 
 ## Protocol
 
@@ -57,20 +70,30 @@ Needs CORE and Python 3. Deploying writes to `/opt/ott`, `/usr/local/bin` and `/
    ```bash
    cd ott
    sudo bash deploy.sh               # copy to /opt/ott and install the console commands; re-run after code changes
-   sudo /opt/ott/run_node.sh all     # start S16 first, then every other node (C21 starts with --play S16/F1)
+   sudo /opt/ott/run_node.sh all     # start the bootstrapper, then every other node in the config
    ```
 
-   `all` ends with `26 logs, 26 processos`. Running it again restarts everything.
+   `all` ends with `26 logs, 26 processos (esperado: 26 e 26)`. Running it again restarts everything.
 
 3. Open the node consoles **after** the deploy. Each console shows its node's startup and then its live log.
 
 Node logs are in `/tmp/ott_<ID>.log`. `/tmp` is shared between nodes, so any console can `grep` across all logs.
 
-To run a single node by hand instead (for example in scenario 1):
+For another topology, give `all` the config's name (in `ott/config/`) or path. The CORE session defaults to the first `/tmp/pycore.*`, and a session folder can be added as another argument:
+
+```bash
+sudo /opt/ott/run_node.sh all cenario1
+sudo /opt/ott/run_node.sh all cenario1 /tmp/pycore.2
+```
+
+The config chosen by `all` stays active for the node consoles and for `start`, until the next `all`.
+
+To use a new topology, add a JSON to `ott/config/` in the format above, using IPs that the nodes really have in the CORE topology. Then redeploy and run `all <name>`. No script changes are needed. If the bootstrapper is not in the running session, `all` stops with an error. A config node whose IP no CORE node has is not started.
+
+To run a node by hand in the foreground instead:
 
 ```bash
 /opt/ott/run_node.sh --id S1 --config /opt/ott/config/cenario1.json --serve F1 --serve F2
-/opt/ott/run_node.sh --id O1 --bootstrap 10.0.10.10
 /opt/ott/run_node.sh --id C1 --bootstrap 10.0.10.10 --play S1/F1
 ```
 
@@ -167,7 +190,6 @@ S16  start           routes come back within ~10 s
 
 ## Known limitations
 
-- `run_node.sh all` and the role choice in `auto` assume the underlay topology, and the bootstrapper IP (`10.0.22.10`) is hardcoded there. Use the manual commands for other scenarios.
 - C27 (`10.0.24.2`) and C31 (`10.0.28.2`) are not reachable at the IPs in the config, and some nodes register from a different interface (`aviso do bootstrapper` in the log).
 - Each node forwards a flow over one route at a time; the other candidates are only kept for failover.
 - DEACTIVATE is not repeated. A destination is removed by DEACTIVATE or when its link goes down.
@@ -181,6 +203,7 @@ ott/src/node.py          TCP links, HELLO, heartbeat, bootstrapper registration
 ott/src/routing.py       announcements, activation, failover, PING
 ott/src/bootstrap.py     reads the overlay config and answers REGISTER
 ott/src/messages.py      wire format (length-prefixed JSON)
+ott/src/topo.py          reads the config for the launcher: node id from its IPs, ott.py arguments
 ott/config/              overlay configs: underlay topology, scenarios 1 and 2
 ott/run_node.sh          node launcher (all | auto | manual) and console commands
 ott/deploy.sh            checks the code, copies it to /opt/ott, installs the commands
