@@ -293,13 +293,3 @@ ott/setup.sh             one-time machine setup: packages and environment checks
 ott/deploy.sh            checks the code, copies it to /opt/ott, installs the commands
 topologies/              CORE topologies
 ```
-
-## Authors
-
-Shift PL2, group PL26.
-
-| Name | Number |
-| --- | --- |
-| Francisco Lage | PG65407 |
-| João Sousa | PG62406 |
-| Vítor Mina | PG64044 |
