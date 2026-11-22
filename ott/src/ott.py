@@ -13,7 +13,7 @@ Etapa 2 (rotas): --serve FLUXO (repetível) anuncia fluxos como servidor;
     --metric hops|delay escolhe a métrica de seleção de rotas.
 
 Comandos no terminal: hello, peers, nodes (só no bootstrapper), routes,
-                      play [S/F], stop [S/F], quit
+                      play [S/F], stop [S/F], probe F (só no servidor), quit
 """
 import argparse
 import hashlib
@@ -21,7 +21,7 @@ import pathlib
 import sys
 
 from bootstrap import Bootstrapper
-from node import Node, log
+from node import DEFAULT_PORT, Node, log
 
 
 def code_version():
@@ -39,7 +39,7 @@ def parse_addr(text, default_port):
 def main():
     ap = argparse.ArgumentParser(description="Nó overlay OTT")
     ap.add_argument("--id", help="nome do nó (S1, O1, C1, ...)")
-    ap.add_argument("--port", type=int, default=5000)
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--config", metavar="FICHEIRO",
                     help="este nó é o bootstrapper e lê a topologia deste ficheiro")
     ap.add_argument("--bootstrap", metavar="IP[:PORT]",
@@ -73,8 +73,7 @@ def main():
 
     log(args.id, f"a arrancar, code version {code_version()} "
                  f"({pathlib.Path(__file__).resolve().parent})")
-    node = Node(args.id, args.port, bootstrapper)
-    node.router.metric = args.metric
+    node = Node(args.id, args.port, bootstrapper, args.metric)
     for flow in args.serve:
         node.router.add_source(flow)
     for item in args.play:
@@ -83,7 +82,7 @@ def main():
             ap.error("--play tem o formato SERVIDOR/FLUXO")
         node.router.play(s, f)
     node.start(targets=[parse_addr(t, args.port) for t in args.connect],
-               bootstrap_addr=parse_addr(args.bootstrap, 5000) if args.bootstrap else None)
+               bootstrap_addr=parse_addr(args.bootstrap, DEFAULT_PORT) if args.bootstrap else None)
 
     try:
         for line in sys.stdin:
@@ -103,15 +102,15 @@ def main():
                     print("uso: play|stop SERVIDOR/FLUXO", flush=True)
                 else:
                     fn = node.router.play if parts[0] == "play" else node.router.stop
-                    node._do(fn(*key))
+                    node.apply(fn(*key))
             elif cmd.split()[:1] == ["probe"]:
                 parts = cmd.split()
                 flow = parts[1].rpartition("/")[2] if len(parts) > 1 else None
-                node._do(node.router.new_pings(flow))
+                node.apply(node.router.new_pings(flow))
             elif cmd == "quit":
                 break
             elif cmd:
-                print("comandos: hello, peers, nodes, routes, play, stop, quit", flush=True)
+                print("comandos: hello, peers, nodes, routes, play, stop, probe, quit", flush=True)
     except KeyboardInterrupt:
         pass
     node.leave()

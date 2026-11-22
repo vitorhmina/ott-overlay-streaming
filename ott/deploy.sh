@@ -42,7 +42,7 @@ sed -i '/^# OTT live log$/,/^fi$/d' /etc/bash.bashrc
 sed -i '/^# >>> OTT >>>$/,/^# <<< OTT <<<$/d' /etc/bash.bashrc
 cat >> /etc/bash.bashrc << 'EOF'
 # >>> OTT >>>
-if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^n[0-9]+$ ]]; then
+if [ -n "$PS1" ] && [[ "$(hostname)" =~ ^(n|[SOC])[0-9]+$ ]]; then
   # 'kill' sem argumentos (ou 'kill clean') mata o nó OTT; com argumentos é o kill normal
   kill() {
     if [ $# -eq 0 ] || [ "$1" = clean ]; then

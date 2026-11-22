@@ -6,7 +6,9 @@ Protocolo (mensagens JSON sobre as ligações TCP já existentes entre vizinhos)
              ANNOUNCE_INTERVAL com seq crescente. metric = saltos desde o servidor,
              delay = atraso acumulado (ms, soma de RTT/2 medidos nas ligações),
              path = nós atravessados (evita ciclos: descarta-se se contiver o meu id).
-  ACTIVATE   {server, flow, from}  cliente -> origem, salto a salto (percurso inverso)
+  ACTIVATE   {server, flow, from}  cliente -> origem, salto a salto (percurso inverso);
+             repetido a cada ANNOUNCE_INTERVAL enquanto a rota está ativa (estado
+             "soft": uma ativação perdida recupera-se sozinha; no recetor é idempotente)
   DEACTIVATE {server, flow, from}  idem, para parar de receber
 
 Tabela de rotas (uma entrada por (servidor, fluxo)):
@@ -202,6 +204,13 @@ class Router:
                     self.log(f"rota {key[0]}/{key[1]} expirou")
         return acts
 
+    def refresh_activations(self):
+        """Repete o ACTIVATE para a origem de cada rota ativa (refresh periódico)."""
+        with self.lock:
+            return [(r.origin, self._msg("ACTIVATE", r), None)
+                    for r in self.routes.values()
+                    if r.active and not r.source and r.origin is not None]
+
     # ---------- cliente local ----------
     def resolve(self, text):
         """'S1/F1' -> (S1, F1); sem argumento, só se houver uma única rota remota."""
@@ -259,7 +268,7 @@ class Router:
                              f"estado={'ativa' if r.active else 'inativa':8} alternativas={alt}")
             return lines
 
-        # ---------- PING (etapa 3) ----------
+    # ---------- PING (etapa 3) ----------
     def new_pings(self, flow=None):
         """Servidor: gera um PING por fluxo com destinos ativos (ou só do 'flow' indicado)."""
         acts = []

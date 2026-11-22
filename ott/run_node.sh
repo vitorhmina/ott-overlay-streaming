@@ -27,6 +27,9 @@ BOOT=10.0.22.10
 CFG="$DIR/config/underlay_topology_config.json"
 
 node_id() {
+  # hostname já com o id (S1, O1, C1, como nos cenários 1/2) -> usa-o tal como está
+  if [[ "$(hostname)" =~ ^[SOC][0-9]+$ ]]; then hostname; return; fi
+  # topologia underlay: n16/n26 = servidores, n1..n10 = nós overlay, restantes = clientes
   N=$(hostname | tr -dc 0-9)
   case $N in
     16) echo S16 ;;
@@ -92,7 +95,7 @@ auto)
   ID=$(node_id)
   case $ID in
     S16) ARGS="--config $CFG --serve F1 --serve F2" ;;
-    S26) ARGS="--bootstrap $BOOT --serve F1" ;;
+    S26) ARGS="--bootstrap $BOOT --serve F1 --serve F2" ;;
     *)   ARGS="--bootstrap $BOOT ${EXTRA_ARGS:-}" ;;
   esac
   FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log

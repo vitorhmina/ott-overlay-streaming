@@ -11,8 +11,10 @@ Heartbeat: a cada HEARTBEAT_INTERVAL envia HEARTBEAT a todos os vizinhos, que
 respondem com HEARTBEAT_ACK; um vizinho de quem nada se recebe há DEAD_AFTER
 segundos é dado como morto e removido. O ACK serve também para medir o RTT.
 (A mensagem PING fica reservada para o teste de percursos da etapa 3.)
-Rotas (etapa 2): ver routing.py. O Node só transporta as mensagens ANNOUNCE /
-ACTIVATE / DEACTIVATE e executa as ações que o Router decide.
+Só se envia HEARTBEAT/ANNOUNCE/PING a ligações já identificadas (HELLO recebido),
+para nunca escrever numa ligação curta de REGISTER/LEAVE.
+Rotas (etapa 2) e PING (etapa 3): ver routing.py. O Node só transporta as
+mensagens e executa as ações que o Router decide.
 Religação: os vizinhos a que este nó deve ligar-se são religados
 automaticamente quando a ligação cai e o vizinho volta.
 """
@@ -24,6 +26,10 @@ import time
 from messages import recv_msg, send_msg
 from routing import ANNOUNCE_INTERVAL, PING_INTERVAL, Router
 
+# mensagens que só um vizinho envia: identificam a ligação mesmo antes do HELLO chegar
+NEIGHBOR_MSGS = {"HEARTBEAT", "HEARTBEAT_ACK", "ANNOUNCE", "PING", "ACTIVATE", "DEACTIVATE"}
+
+DEFAULT_PORT = 5000
 HEARTBEAT_INTERVAL = 2.0  # segundos entre HEARTBEATs
 DEAD_AFTER = 6.0          # sem notícias há este tempo -> vizinho morto
 RECONNECT_EVERY = 3.0     # intervalo entre tentativas de religação / registo
@@ -70,7 +76,7 @@ class Peer:
 
 
 class Node:
-    def __init__(self, node_id, port, bootstrapper=None):
+    def __init__(self, node_id, port, bootstrapper=None, metric="hops"):
         self.node_id, self.port = node_id, port
         self.bootstrapper = bootstrapper  # objeto Bootstrapper se este nó o for
         self.bootstrap_addr = None        # (ip, port) do bootstrapper, se usado
@@ -78,7 +84,7 @@ class Node:
         self.targets = []                 # (ip, port) a que devo estar sempre ligado
         self.expected = {}                # id -> (ip, port): vizinhos segundo o bootstrapper
         self.lock = threading.Lock()
-        self.router = Router(node_id, lambda t: log(node_id, t))
+        self.router = Router(node_id, lambda t: log(node_id, t), metric)
 
     def start(self, targets=(), bootstrap_addr=None):
         self.targets = list(targets)
@@ -128,12 +134,12 @@ class Node:
                 last_err = str(e)
                 time.sleep(RECONNECT_EVERY)
                 continue
-            if not reply:
-                time.sleep(RECONNECT_EVERY)
-                continue
-            if reply.get("type") == "ERROR":
+            if reply and reply.get("type") == "ERROR":
                 log(self.node_id, f"registo recusado: {reply.get('error')}; a terminar")
                 os._exit(1)
+            if not reply or reply.get("type") != "NEIGHBORS":
+                time.sleep(RECONNECT_EVERY)
+                continue
             if reply.get("warning"):
                 log(self.node_id, f"aviso do bootstrapper: {reply['warning']}")
             log(self.node_id, f"registado no bootstrapper {ip}:{port}")
@@ -210,6 +216,8 @@ class Node:
                 if now - p.last_seen > DEAD_AFTER:
                     self.remove_peer(p, f"timeout ({DEAD_AFTER:.0f}s sem resposta)")
                     continue
+                if p.peer_id is None:
+                    continue              # ainda sem HELLO: pode ser uma ligação de REGISTER
                 try:
                     p.send({"type": "HEARTBEAT", "from": self.node_id, "ts": now})
                 except OSError:
@@ -220,16 +228,18 @@ class Node:
         last = last_ping = 0.0
         while True:
             time.sleep(1.0)
-            self._do(self.router.tick())
+            self.apply(self.router.tick())
             now = time.time()
             if now - last >= ANNOUNCE_INTERVAL:
                 last = now
-                self._do(self.router.announce_sources())
+                self.apply(self.router.announce_sources())
+                self.apply(self.router.refresh_activations())
             if now - last_ping >= PING_INTERVAL:
                 last_ping = now
-                self._do(self.router.new_pings())
+                self.apply(self.router.new_pings())
 
-    def _do(self, actions):
+    def apply(self, actions):
+        """Executa as ações (alvo, mensagem, excluir) devolvidas pelo Router."""
         for target, msg, exclude in actions:
             if target == "*":
                 self.broadcast(msg, exclude)
@@ -280,11 +290,12 @@ class Node:
                 with self.lock:
                     still = any(p.peer_id == peer.peer_id for p in self.peers)
                 if not still:
-                    self._do(self.router.on_peer_lost(peer.peer_id))
+                    self.apply(self.router.on_peer_lost(peer.peer_id))
 
     def broadcast(self, msg, exclude=None):
         with self.lock:
-            peers = [p for p in self.peers if not p.transient and p.peer_id != exclude]
+            peers = [p for p in self.peers
+                     if not p.transient and p.peer_id is not None and p.peer_id != exclude]
         for p in peers:
             try:
                 p.send(msg)
@@ -294,6 +305,8 @@ class Node:
     # ---------- mensagens ----------
     def handle(self, peer, msg):
         t = msg.get("type")
+        if peer.peer_id is None and t in NEIGHBOR_MSGS:
+            peer.peer_id = msg.get("from")
         if t == "HELLO":
             first = peer.peer_id is None
             peer.peer_id = msg.get("from")
@@ -306,14 +319,14 @@ class Node:
             peer.rtt_ms = (time.time() - msg["ts"]) * 1000
         elif t == "ANNOUNCE":
             link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
-            self._do(self.router.on_announce(msg["from"], msg, link_ms))
+            self.apply(self.router.on_announce(msg["from"], msg, link_ms))
         elif t == "PING":
             link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
-            self._do(self.router.on_ping(msg["from"], msg, link_ms))
+            self.apply(self.router.on_ping(msg["from"], msg, link_ms))
         elif t == "ACTIVATE":
-            self._do(self.router.on_activate(msg["from"], msg["server"], msg["flow"]))
+            self.apply(self.router.on_activate(msg["from"], msg["server"], msg["flow"]))
         elif t == "DEACTIVATE":
-            self._do(self.router.on_deactivate(msg["from"], msg["server"], msg["flow"]))
+            self.apply(self.router.on_deactivate(msg["from"], msg["server"], msg["flow"]))
         elif t == "REGISTER":
             peer.transient = True
             if not self.bootstrapper:
