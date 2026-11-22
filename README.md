@@ -225,11 +225,6 @@ sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 1ms    # back to
 
 `routes` on O7 shows the delay of each path. The delay can also be set by editing the link in the CORE GUI.
 
-## Known limitations
-
-- Each node forwards a flow over one route at a time; the other candidates are only kept for failover.
-- DEACTIVATE is not repeated. A destination is removed by DEACTIVATE or when its link goes down.
-
 ## Repository
 
 ```text
