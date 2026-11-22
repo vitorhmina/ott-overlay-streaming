@@ -292,4 +292,5 @@ ott/run_node.sh          node launcher (all | auto | manual) and console command
 ott/setup.sh             one-time machine setup: packages and environment checks
 ott/deploy.sh            checks the code, copies it to /opt/ott, installs the commands
 topologies/              CORE topologies
+docs/                    report (ESR-TP2-PL2-G26-Rel.tex, LaTeX, LNCS class)
 ```

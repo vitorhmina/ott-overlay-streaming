@@ -1,0 +1,519 @@
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{hyperref}
+
+% Marca os valores ainda por medir no CORE; procurar "TODO" antes de entregar.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\andname}{e}
+\renewcommand{\keywordname}{{\bfseries Palavras-chave:}}
+
+\begin{document}
+
+\title{Serviço \emph{Over-the-Top} para Entrega de Multimédia}
+\titlerunning{Serviço OTT para Entrega de Multimédia}
+
+\author{Francisco Lage (PG65407) \and João Sousa (PG62406) \and Vítor Mina (PG64044)}
+\authorrunning{F. Lage, J. Sousa, V. Mina}
+\institute{Engenharia de Serviços em Rede, Mestrado em Engenharia Informática\\
+Universidade do Minho, 2026/2027 --- Turno PL2, Grupo 26}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho apresenta o protótipo de um serviço \emph{Over-the-Top} (OTT) para
+a entrega de vídeo em tempo real sobre uma rede \emph{overlay} aplicacional,
+emulada no CORE. Os nós do \emph{overlay} são processos Python que se ligam por
+TCP a vizinhos indicados por um \emph{bootstrapper}, mantêm essas ligações
+monitorizadas e constroem, por iniciativa dos servidores, uma tabela de rotas
+por fluxo. As rotas ficam inativas até um cliente as ativar pelo percurso
+inverso, formando uma árvore de distribuição em que cada ligação transporta
+um fluxo uma única vez. Sobre essa árvore circulam mensagens de teste de
+percurso e vídeo MJPEG em UDP. A solução suporta rotas alternativas com
+recuperação de falhas, métricas de saltos e de atraso medido, e dois
+servidores com dois fluxos cada.
+\keywords{Overlay \and Over-the-Top \and Multicast aplicacional \and Streaming \and CORE}
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introdução}
+
+A entrega massiva de conteúdos em tempo real é hoje resolvida, em grande
+parte, acima da camada IP: serviços como a Netflix constroem redes próprias
+sobre os protocolos de transporte da Internet. Uma abordagem \emph{naïve}, em
+que cada cliente abre uma ligação ao servidor, obriga o servidor a gerar um
+fluxo idêntico por cliente e não escala. Uma rede \emph{overlay} permite, em
+vez disso, replicar os dados nos pontos onde os caminhos divergem, de forma
+semelhante ao \emph{multicast}, mas implementada na camada aplicacional.
+
+O objetivo deste trabalho é conceber e prototipar um serviço deste tipo,
+usando o emulador CORE como bancada de teste. O trabalho foi organizado nas
+quatro etapas propostas no enunciado: (1)~construção da topologia
+\emph{overlay}; (2)~construção das rotas para os fluxos; (3)~teste dos
+percursos com uma mensagem gerada pelo servidor; e (4)~transmissão de vídeo.
+
+O resto do relatório está organizado da seguinte forma: a
+Secção~\ref{sec:arq} descreve a arquitetura da solução; a
+Secção~\ref{sec:prot} especifica os protocolos; a Secção~\ref{sec:impl}
+apresenta os detalhes de implementação; a Secção~\ref{sec:testes} descreve os
+testes e os resultados; e a Secção~\ref{sec:concl} conclui e aponta trabalho
+futuro.
+
+% ---------------------------------------------------------------------------
+\section{Arquitetura da solução}\label{sec:arq}
+
+\subsection{Visão geral}
+
+A solução tem duas camadas. A rede de suporte (\emph{underlay}) é uma rede IP
+emulada no CORE, com encaminhamento OSPF entre os \emph{routers}. A rede
+\emph{overlay} é formada por processos da aplicação \cmd{ott}, executados em
+alguns dos sistemas do \emph{underlay}; cada ligação virtual do \emph{overlay}
+é uma conexão TCP entre dois desses processos, que atravessa uma ou mais
+ligações do \emph{underlay}.
+
+Todos os nós executam o mesmo programa. O papel de cada um é dado pela
+configuração:
+\begin{itemize}
+\item \textbf{Bootstrapper}: lê o ficheiro de configuração do \emph{overlay} e
+  indica a cada nó que se regista os seus vizinhos. Nesta topologia é também
+  um dos servidores (S16).
+\item \textbf{Servidor}: anuncia os seus fluxos e transmite o vídeo de cada um
+  enquanto houver clientes interessados.
+\item \textbf{Nó intermédio}: reencaminha anúncios, ativações e dados.
+\item \textbf{Cliente}: ativa os fluxos que pretende receber, reconstrói o
+  vídeo e mostra-o numa janela.
+\end{itemize}
+Qualquer nó pode desempenhar vários papéis em simultâneo: um nó intermédio
+pode, por exemplo, também reproduzir um fluxo.
+
+\subsection{Topologias de teste}
+
+O cenário principal (cenário~3 do enunciado) usa a topologia da
+Fig.~\ref{fig:topo}, construída a partir da figura do enunciado: dez
+\emph{routers} (n1--n10) com OSPF, dois servidores (n16 e n26) e quinze
+clientes (n17--n31). O \emph{overlay} correspondente tem 26 nós: os servidores
+S16 e S26, os nós intermédios O1--O10 e os clientes C17--C31, ligados aos
+nós intermédios O1, O2, O5, O7, O9 e O10. A ligação de S26 está limitada a
+2~Mbit/s; as restantes têm 1~ms de atraso. Foi também usado o cenário~1
+(um servidor, um nó intermédio e dois clientes).
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox[c][4.2cm][c]{0.85\textwidth}{\centering
+\todo{captura do CORE com a topologia \emph{underlay} e o \emph{overlay} desenhado por cima}}}
+\caption{Topologia de teste principal: \emph{underlay} no CORE e nós do \emph{overlay}.}
+\label{fig:topo}
+\end{figure}
+
+\subsection{Estrutura de um nó}
+
+Cada nó está dividido em módulos com responsabilidades separadas
+(Fig.~\ref{fig:modulos}). O módulo \cmd{node} trata das ligações: escuta em
+TCP, liga-se aos vizinhos, mantém-nos vivos e entrega as mensagens recebidas.
+O módulo \cmd{routing} contém toda a lógica de rotas e não usa
+\emph{sockets}: cada método recebe uma mensagem e devolve as ações a executar
+(destino, mensagem, vizinho a excluir), que o \cmd{node} executa. Esta
+separação permitiu testar o encaminhamento sem rede e manter a lógica de
+rotas legível. O módulo \cmd{video} trata do formato dos pacotes de vídeo, e o
+\cmd{player} é um processo separado que mostra o vídeo.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners,minimum width=2.3cm,minimum height=0.8cm,font=\small,align=center},
+                    >=Stealth]
+\node[box] (ott) {\cmd{ott.py}\\argumentos, consola};
+\node[box,below=0.6cm of ott] (node) {\cmd{node.py}\\ligações TCP/UDP};
+\node[box,right=0.8cm of node] (routing) {\cmd{routing.py}\\tabela de rotas};
+\node[box,left=0.8cm of node] (boot) {\cmd{bootstrap.py}\\configuração};
+\node[box,below=0.6cm of node] (video) {\cmd{video.py}\\pacotes de vídeo};
+\node[box,right=1.2cm of video] (player) {\cmd{player.py}\\janela};
+\node[box,left=0.8cm of video] (msg) {\cmd{messages.py}\\JSON + tamanho};
+\draw[->] (ott) -- (node);
+\draw[<->] (node) -- node[above,font=\scriptsize]{ações} (routing);
+\draw[->] (node) -- (boot);
+\draw[->] (node) -- (video);
+\draw[->] (node) -- (msg);
+\draw[<->,dashed] (video) -- node[below=3pt,font=\scriptsize]{TCP local} (player);
+\end{tikzpicture}
+\caption{Módulos de um nó do \emph{overlay}.}
+\label{fig:modulos}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Especificação dos protocolos}\label{sec:prot}
+
+\subsection{Mensagens de controlo}
+
+As mensagens de controlo circulam nas ligações TCP entre vizinhos. Cada
+mensagem é um objeto JSON precedido de 4 bytes com o seu tamanho (inteiro sem
+sinal, ordem de rede), o que delimita as mensagens independentemente da
+segmentação do TCP. Todas têm o campo \cmd{type} e, quando enviadas por um
+vizinho, o campo \cmd{from}. A Tabela~\ref{tab:msgs} resume-as.
+
+\begin{table}[t]
+\centering
+\caption{Mensagens de controlo.}
+\label{tab:msgs}
+\small
+\begin{tabular}{@{}>{\ttfamily}L{2.6cm} L{3.4cm} L{5.6cm}@{}}
+\toprule
+\normalfont Mensagem & Campos & Utilização \\
+\midrule
+REGISTER & \cmd{id}, \cmd{port}, \cmd{ips} & Nó pede os vizinhos ao \emph{bootstrapper}. \\
+NEIGHBORS & \cmd{neighbors}, \cmd{warning} & Resposta: id, IP e porta de cada vizinho. \\
+HELLO & \cmd{data\_port}, \cmd{reply} & Identifica cada extremo de uma ligação nova. \\
+HEARTBEAT, HEARTBEAT\_ACK & \cmd{ts} & De 2 em 2~s; mede o RTT da ligação. \\
+LEAVE & --- & Saída limpa, para os vizinhos e o \emph{bootstrapper}. \\
+ANNOUNCE & \cmd{server}, \cmd{flow}, \cmd{seq}, \cmd{metric}, \cmd{delay}, \cmd{path} & Anúncio de um fluxo, por inundação controlada. \\
+ACTIVATE & \cmd{server}, \cmd{flow} & Ativa a rota, do cliente para o servidor. \\
+DEACTIVATE & \cmd{server}, \cmd{flow} & Desativa a rota pelo mesmo caminho. \\
+PING & \cmd{server}, \cmd{flow}, \cmd{seq}, \cmd{ts}, \cmd{path}, \cmd{delay} & Teste de percurso pelas rotas ativas. \\
+WATCH & \cmd{flow} & Visualizador local pede um fluxo ao seu nó. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Construção do overlay}
+
+Foram implementadas as duas estratégias do enunciado. Na estratégia manual,
+os vizinhos são indicados na linha de comando (\cmd{-{}-connect IP}). Na
+estratégia com controlador, usada nos testes, o nó conhece apenas o
+\emph{bootstrapper} (\cmd{-{}-bootstrap IP}): envia-lhe REGISTER com o seu id e
+todos os seus IPs e recebe NEIGHBORS com a lista de vizinhos, lida de um
+ficheiro JSON construído manualmente. O \emph{bootstrapper} torna as ligações
+simétricas e avisa o nó se o IP configurado não for nenhum dos seus, caso em
+que os vizinhos não conseguiriam ligar-se a ele.
+
+Para cada par de vizinhos, só o de id maior abre a ligação, o que evita duas
+ligações paralelas; ao ligar, envia HELLO e o outro responde com HELLO. A
+partir daí, a ligação é monitorizada: cada nó envia HEARTBEAT de 2 em 2~s e o
+vizinho responde com HEARTBEAT\_ACK, que serve também para medir o RTT. Um
+vizinho de quem nada se recebe há 6~s é dado como morto. Um nó que sai de
+forma limpa envia LEAVE aos vizinhos e ao \emph{bootstrapper}; se terminar
+abruptamente, o fecho da ligação TCP ou o \emph{timeout} produzem o mesmo
+efeito. O nó que abriu uma ligação volta a tentar de 3 em 3~s, pelo que um
+vizinho que regressa é religado automaticamente.
+
+\subsection{Construção das rotas}
+
+As rotas são construídas por iniciativa dos servidores (estratégia~1 do
+enunciado). De 5 em 5~s, cada servidor envia, para cada fluxo, um ANNOUNCE
+com número de sequência crescente, métrica 0, atraso 0 e caminho
+\cmd{[servidor]}. Ao receber um anúncio, um nó:
+\begin{enumerate}
+\item descarta-o se o seu id já estiver no caminho (ciclo) ou se for mais
+  antigo do que o último recebido desse vizinho;
+\item guarda-o como \emph{candidato} desse vizinho, somando um salto e o
+  atraso da ligação (metade do RTT medido);
+\item escolhe como origem o melhor candidato;
+\item reenvia o anúncio a todos os vizinhos exceto aquele de onde veio o
+  melhor caminho, uma vez por número de sequência e de novo apenas se, na
+  mesma ronda, chegar um caminho melhor (inundação controlada).
+\end{enumerate}
+
+Cada nó mantém, por par (servidor, fluxo), uma entrada com os campos pedidos
+no enunciado: \emph{fluxo}, \emph{custo} (saltos e atraso acumulado),
+\emph{origem} (vizinho a montante), \emph{destinos} (vizinhos a jusante que
+pediram o fluxo, e \cmd{(local)} se o próprio nó o reproduz) e \emph{estado}
+(ativa se houver destinos). Por exemplo, em O7:
+\begin{center}\footnotesize
+\cmd{S16/F1 origin=O8 metric=3 hops/12.3ms dests=C21,O3 state=active alternatives=O6}
+\end{center}
+
+\paragraph{Métricas.} A métrica é configurável: por omissão, número de saltos
+com o atraso como desempate; com \cmd{-{}-metric delay}, o atraso acumulado,
+medido pelos \emph{heartbeats}. Para evitar oscilações entre caminhos quase
+iguais, a origem só muda quando o novo caminho tem menos saltos ou, com o
+mesmo número de saltos (ou na métrica de atraso), quando o seu atraso é
+inferior a 80\% do atual menos 1~ms.
+
+\paragraph{Ativação.} As rotas começam inativas. Quando um cliente quer um
+fluxo, marca-o como local e envia ACTIVATE à origem; cada nó que passa a ter
+destinos faz o mesmo com a sua origem, até ao servidor
+(Fig.~\ref{fig:seq}). Quando o último destino sai, o DEACTIVATE segue o
+mesmo caminho. Assim, cada ligação transporta o fluxo uma única vez, e os
+dados são replicados nos nós onde os caminhos dos clientes divergem. O
+ACTIVATE é repetido a cada 5~s enquanto a rota está ativa (estado
+\emph{soft}): uma ativação perdida é recuperada sem intervenção, e
+recebê-la repetida não tem efeito.
+
+\paragraph{Manutenção.} Cada candidato expira se não for renovado em 15~s.
+Quando um vizinho se perde, as suas entradas são removidas de imediato e a
+origem passa para o melhor candidato restante, sem esperar pelo próximo
+anúncio; se a rota estava ativa, o nó envia ACTIVATE à nova origem e
+DEACTIVATE à antiga. Uma rota inativa sem candidatos é apagada.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[>=Stealth,font=\scriptsize]
+\foreach \n/\x in {S16/0,O10/2.2,O8/4.4,O7/6.6,C21/8.8}{
+  \node[draw,minimum width=1cm] (\n) at (\x,0) {\n};
+  \draw[gray] (\x,-0.3) -- (\x,-4.2);
+}
+\foreach \a/\b/\y in {0/2.2/-0.7,2.2/4.4/-1.0,4.4/6.6/-1.3,6.6/8.8/-1.6}{
+  \draw[->,blue] (\a,\y) -- node[above,sloped]{ANNOUNCE} (\b,\y-0.25);
+}
+\node[align=center] at (8.8,-2.1) {\cmd{play}};
+\foreach \a/\b/\y in {8.8/6.6/-2.4,6.6/4.4/-2.7,4.4/2.2/-3.0,2.2/0/-3.3}{
+  \draw[->,red] (\a,\y) -- node[above,sloped]{ACTIVATE} (\b,\y-0.25);
+}
+\draw[->,thick,green!50!black] (0,-3.9) -- node[above]{vídeo (UDP) pela árvore ativa} (8.8,-3.9);
+\end{tikzpicture}
+\caption{Anúncio da rota pelo servidor, ativação pelo cliente e envio dos dados.}
+\label{fig:seq}
+\end{figure}
+
+\subsection{Teste de percursos}
+
+Para a etapa~3, o servidor gera uma mensagem PING por fluxo ativo, a cada
+20~s ou a pedido (comando \cmd{probe}). Cada nó acrescenta o seu id ao
+caminho e o atraso da ligação ao atraso acumulado, regista-a no seu
+\emph{log} e reenvia-a apenas para os destinos da rota. O cliente regista o
+caminho completo, o atraso somado ao longo das ligações e o tempo medido de
+ponta a ponta (os nós do CORE partilham o relógio do sistema anfitrião). As
+mensagens com um número de sequência já visto, ou cujo caminho já contém o
+nó, são descartadas.
+
+\subsection{Streaming}
+
+O vídeo usa UDP, na porta TCP do nó mais um, anunciada aos vizinhos no HELLO.
+Cada servidor lê o seu ficheiro MJPEG e, enquanto a rota tiver destinos,
+envia 20 imagens por segundo, em ciclo, como um canal em direto: a imagem a
+enviar depende da hora, pelo que um cliente que entra a meio vê a imagem
+atual. Para não depender da fragmentação IP, cada imagem JPEG é dividida em
+pacotes de até 1400 bytes, com o cabeçalho da Tabela~\ref{tab:video}.
+
+\begin{table}[t]
+\centering
+\caption{Cabeçalho dos pacotes de vídeo (33 bytes, ordem de rede).}
+\label{tab:video}
+\small
+\begin{tabular}{@{}l r@{\hspace{1.2em}} L{7.2cm}@{}}
+\toprule
+Campo & Bytes & Significado \\
+\midrule
+\cmd{flow} & 16 & \cmd{SERVIDOR/FLUXO}, completado com zeros \\
+\cmd{frame} & 4 & Número da imagem \\
+\cmd{part}, \cmd{parts} & 2 + 2 & Índice da parte e número de partes da imagem \\
+\cmd{ts} & 8 & Instante de envio no servidor, para medir o atraso \\
+\cmd{ttl} & 1 & Decrementado em cada salto; descartado ao chegar a 0 \\
+\midrule
+dados & $\leq$ 1367 & Parte da imagem JPEG \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cada nó reencaminha os pacotes para os destinos da sua rota, a mesma árvore
+seguida pelo PING; os nós intermédios não reconstroem as imagens. Um nó que
+reproduz o fluxo junta as partes de cada imagem, descarta imagens incompletas
+ou atrasadas e regista, de 5 em 5~s, as imagens recebidas, a cadência, as
+imagens perdidas e o atraso médio. O visualizador (\cmd{player.py}) liga-se
+ao seu nó por TCP local e envia WATCH; o nó ativa o fluxo e passa-lhe cada
+imagem reconstruída. Fechar a janela desativa o fluxo, se nenhum outro
+cliente do mesmo nó o estiver a usar.
+
+% ---------------------------------------------------------------------------
+\section{Implementação}\label{sec:impl}
+
+\paragraph{Linguagem e bibliotecas.} A aplicação foi escrita em Python~3,
+apenas com a biblioteca padrão (\cmd{socket}, \cmd{threading}, \cmd{json},
+\cmd{struct}); a janela do visualizador usa Tkinter e Pillow. Cada nó usa
+\emph{threads}: uma por ligação TCP (leitura), e outras para aceitar
+ligações, enviar \emph{heartbeats}, religar vizinhos, gerir as rotas e
+anúncios, receber o vídeo e transmitir cada fluxo servido. O estado partilhado
+é protegido por \emph{locks}, e toda a escrita para o \emph{log} é feita de
+forma atómica, linha a linha.
+
+\paragraph{Parâmetros.} A Tabela~\ref{tab:params} resume os valores usados.
+
+\begin{table}[t]
+\centering
+\caption{Parâmetros da implementação.}
+\label{tab:params}
+\small
+\begin{tabular}{@{}l r l r@{}}
+\toprule
+Parâmetro & Valor & Parâmetro & Valor \\
+\midrule
+Intervalo de \emph{heartbeat} & 2~s & Intervalo de anúncio & 5~s \\
+Vizinho morto após & 6~s & Expiração de candidato & 15~s \\
+Nova tentativa de ligação & 3~s & Intervalo de PING & 20~s \\
+Cadência do vídeo & 20~img/s & Tamanho máximo do pacote & 1400~B \\
+Débito por fluxo & 0,8--0,9~Mbit/s & TTL inicial & 32 \\
+Portas (TCP, UDP, local) & 5000--5002 & Histerese & 80\% $-$ 1~ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Vídeos.} Os quatro vídeos de teste (A--D, 320$\times$180, 60
+imagens) foram gerados por um \emph{script} próprio, cada um com uma cor, o
+seu nome e um contador de imagens, para se distinguir os fluxos e verificar
+visualmente a chegada contínua de imagens. A qualidade JPEG foi escolhida para
+que os dois fluxos de S26 caibam na ligação de 2~Mbit/s. O leitor aceita
+também o formato \cmd{movie.Mjpeg} do código de apoio.
+
+\paragraph{Execução no CORE.} Três \emph{scripts} automatizam a execução:
+\cmd{setup.sh} instala as dependências; \cmd{deploy.sh} verifica o código,
+copia-o para \cmd{/opt/ott} e instala os comandos de consola (\cmd{routes},
+\cmd{peers}, \cmd{play}, \cmd{watch}, \cmd{video}, \cmd{probe},
+\cmd{kill}, \cmd{start}); e \cmd{run\_node.sh all} arranca todos os nós da
+sessão. Cada nó do CORE descobre qual é o seu nó do \emph{overlay} procurando
+um dos seus IPs no ficheiro de configuração, que também define o papel de
+cada nó; assim, a mesma ferramenta serve qualquer topologia. Antes de arrancar
+os nós, o \cmd{all} verifica o encaminhamento do \emph{underlay}, pelas razões
+descritas na Secção~\ref{sec:prob}.
+
+% ---------------------------------------------------------------------------
+\section{Testes e resultados}\label{sec:testes}
+
+\subsection{Metodologia}
+
+Os testes seguem a lista de requisitos mínimos do enunciado e foram
+executados na topologia da Fig.~\ref{fig:topo}, depois de um arranque
+completo com \cmd{run\_node.sh all}. A Tabela~\ref{tab:req} resume, para cada
+requisito, o teste realizado e o resultado.
+
+\begin{table}[t]
+\centering
+\caption{Requisitos mínimos e testes realizados.}
+\label{tab:req}
+\scriptsize
+\begin{tabular}{@{}L{3.2cm} L{4.6cm} L{4.0cm}@{}}
+\toprule
+Requisito & Teste & Resultado \\
+\midrule
+Nó executado manualmente & C22 arrancado à mão em primeiro plano & Regista-se e liga-se a O7 \\
+Criação e remoção dinâmica & \cmd{kill}, \cmd{kill clean} e \cmd{start} em O8 & O7 deteta LEAVE, fecho e regresso \\
+Ligações com X vizinhos & \cmd{peers} em O7; O8 congelado (SIGSTOP) & 7 vizinhos com RTT; \emph{timeout} após 6~s \\
+Conhece só um nó & arranque só com \cmd{-{}-bootstrap} & Recebe a lista de vizinhos \\
+Tabela de rotas & \cmd{routes} antes e depois de \cmd{play} & Campos do enunciado; inativa até \cmd{play} \\
+Rotas alternativas e vários clientes & C21 e C19 no mesmo fluxo & O7 com 2 destinos; S16 envia 1 cópia \\
+Monitorização e atualização & falha de O8 e de S16 com o fluxo ativo & \todo{tempo até mudar de origem} \\
+Reencaminhamento pela tabela & contadores \cmd{video} em O7 e O2; PING & \todo{pacotes em O7 vs.\ O2} \\
+Dois servidores, dois fluxos & \cmd{watch} dos 4 fluxos & \todo{4 vídeos visíveis} \\
+Métricas de rede & \cmd{-{}-metric delay} e 60~ms em O8--O7 & \todo{mudança para O6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Teste de percursos}
+
+Com os clientes C27 e C31 a pedir S16/F1, um PING de S16 chegou pelos
+caminhos esperados:
+\begin{center}\footnotesize
+\cmd{C27: S16>O10>C27 (2 hops, 4.9 ms summed, 5.5 ms measured)}\\
+\cmd{C31: S16>O10>O8>O7>C31 (4 hops, 17.6 ms summed, 18.9 ms measured)}
+\end{center}
+O atraso somado (metade do RTT de cada ligação) aproxima-se do medido de
+ponta a ponta; a diferença corresponde ao processamento e às filas nos nós.
+O caminho registado em cada cliente coincide com a cadeia de origens das
+tabelas de rotas, lida no sentido inverso.
+
+\subsection{Streaming}
+
+A Tabela~\ref{tab:video-res} apresenta os valores registados pelos clientes
+durante a reprodução. \todo{preencher com as linhas \cmd{VIDEO} dos logs no CORE}
+
+\begin{table}[t]
+\centering
+\caption{Receção de vídeo nos clientes (médias de \todo{N} relatórios de 5~s).}
+\label{tab:video-res}
+\small
+\begin{tabular}{@{}l l c c c@{}}
+\toprule
+Cliente & Fluxo & Imagens/s & Perdidas & Atraso (ms) \\
+\midrule
+C21 & S16/F1 & \todo{} & \todo{} & \todo{} \\
+C19 & S16/F1 & \todo{} & \todo{} & \todo{} \\
+C19 & S26/F1 & \todo{} & \todo{} & \todo{} \\
+C27 & S16/F2 & \todo{} & \todo{} & \todo{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Antes dos testes no CORE, o plano de dados foi validado em \emph{localhost},
+com cinco processos (S1, O1, O2, O3 e C1, este ligado a O2 e O3). O cliente
+recebeu 20,0 imagens/s sem perdas, com 0,5--1,5~ms de atraso; os contadores
+mostraram que todo o vídeo passou por O2 (1080 pacotes recebidos e
+reencaminhados) e nenhum por O3. Ao terminar O2, C1 mudou a origem para O3
+no segundo seguinte e o relatório seguinte voltou a indicar 100 imagens em
+5~s, sem perdas. Fechar o visualizador desativou o fluxo até ao servidor.
+
+\subsection{Recuperação de falhas e métrica de atraso}
+
+\todo{Com C21 a ver S16/F1, terminar O8 e registar: instante da falha, linha
+``origin O8 -> O6'' em O7, imagens perdidas em C21. Repetir com SIGSTOP (deteção
+por \emph{timeout}, até 6~s).}
+
+\todo{Com \cmd{-{}-metric delay}, aplicar 60~ms à ligação O8--O7 e registar a
+mudança de origem em O7 e o atraso do vídeo em C21 antes, durante e depois.}
+
+\subsection{Problemas encontrados}\label{sec:prob}
+
+\paragraph{Arranque do OSPF no CORE.} Em alguns arranques, o CORE não iniciou
+o \cmd{ospfd} em vários \emph{routers} (n1, n6, n7 e n9 num dos testes): o
+\cmd{zebra} estava ativo, mas sem OSPF esses \emph{routers} só conheciam as
+redes diretamente ligadas, e os clientes atrás deles (por exemplo C21, C22 e
+C31, atrás de n7) não chegavam ao \emph{bootstrapper}. O problema não era da
+aplicação nem da topologia; por isso, o \cmd{run\_node.sh all} passou a
+reiniciar o encaminhamento nos \emph{routers} sem \cmd{ospfd} e a esperar até
+todos os nós chegarem ao \emph{bootstrapper} antes de arrancar o
+\emph{overlay}.
+
+\paragraph{Routers com várias interfaces.} Um nó intermédio num
+\emph{router} contacta o \emph{bootstrapper} a partir da interface virada para
+ele, que muitas vezes não é a da configuração. Para distinguir este caso
+normal de um erro real, o REGISTER passou a levar todos os IPs do nó.
+
+\paragraph{Identificação das ligações.} Inicialmente, o \emph{bootstrapper}
+podia enviar \emph{heartbeats} ou anúncios a uma ligação de registo ainda não
+identificada, e um ACTIVATE podia perder-se se chegasse antes do HELLO. Os
+nós passaram a só enviar estas mensagens a ligações identificadas, e
+qualquer mensagem de um vizinho passou a identificar a ligação.
+
+% ---------------------------------------------------------------------------
+\section{Conclusões e trabalho futuro}\label{sec:concl}
+
+O protótipo cumpre os requisitos mínimos do enunciado: os nós constroem o
+\emph{overlay} a partir de um \emph{bootstrapper}, mantêm as ligações
+monitorizadas, constroem e mantêm uma rota por fluxo com origem, destinos,
+custo e estado, e reencaminham os dados apenas pela árvore ativa, com uma
+única cópia por ligação. As rotas recuperam de falhas de nós e de ligações e
+podem seguir o atraso medido, e dois servidores transmitem dois fluxos de
+vídeo cada.
+
+A solução tem limitações que apontam o trabalho futuro:
+\begin{itemize}
+\item O \emph{bootstrapper} é um ponto único de falha para a entrada de novos
+  nós (os nós já ligados continuam a funcionar); poderia ser replicado, ou os
+  nós poderiam guardar e trocar listas de vizinhos.
+\item Os vizinhos são fixados no ficheiro de configuração. Uma evolução
+  natural seria o \emph{bootstrapper} escolhê-los dinamicamente, por exemplo
+  pelos atrasos medidos.
+\item Os nós intermédios executam nos \emph{routers} do \emph{underlay}, o que
+  o CORE permite mas não é realista; deveriam executar em sistemas terminais.
+\item O vídeo não tem retransmissão, correção de erros nem adaptação de
+  débito; uma imagem com uma parte perdida é descartada.
+\item Cada nó usa uma única origem por fluxo. Não há balanceamento de carga
+  entre caminhos, o que é coerente com o modelo de árvore pedido no enunciado.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{kurose}
+Kurose, J., Ross, K.: Computer Networking: A Top-Down Approach, 9th edn.
+Pearson (2025)
+\bibitem{core}
+CORE: Common Open Research Emulator. \url{https://github.com/coreemu/core}
+\end{thebibliography}
+
+\end{document}

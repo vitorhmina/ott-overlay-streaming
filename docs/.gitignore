@@ -1,0 +1,5 @@
+# LaTeX build files and the compiled report (make_submission.py builds it)
+*.aux
+*.log
+*.out
+*.pdf
