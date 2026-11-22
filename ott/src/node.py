@@ -25,6 +25,7 @@ import time
 
 from messages import recv_msg, send_msg
 from routing import ANNOUNCE_INTERVAL, PING_INTERVAL, Router
+from topo import local_ips
 
 # mensagens que só um vizinho envia: identificam a ligação mesmo antes do HELLO chegar
 NEIGHBOR_MSGS = {"HEARTBEAT", "HEARTBEAT_ACK", "ANNOUNCE", "PING", "ACTIVATE", "DEACTIVATE"}
@@ -125,7 +126,8 @@ class Node:
         while True:
             try:
                 with socket.create_connection((ip, port), timeout=3) as s:
-                    send_msg(s, {"type": "REGISTER", "id": self.node_id, "port": self.port})
+                    send_msg(s, {"type": "REGISTER", "id": self.node_id, "port": self.port,
+                                 "ips": sorted(local_ips())})
                     reply = recv_msg(s)
             except OSError as e:
                 if str(e) != last_err:
@@ -332,11 +334,13 @@ class Node:
             if not self.bootstrapper:
                 peer.send({"type": "ERROR", "error": f"{self.node_id} não é o bootstrapper"})
                 return
-            reply = self.bootstrapper.register(msg.get("id"), peer.addr[0])
+            reply = self.bootstrapper.register(msg.get("id"), peer.addr[0], msg.get("ips"))
             peer.send(reply)
             if reply["type"] == "NEIGHBORS":
                 nbs = ", ".join(n["id"] for n in reply["neighbors"]) or "-"
                 log(self.node_id, f"REGISTER de {msg.get('id')}@{peer.addr[0]} -> vizinhos: {nbs}")
+                if reply.get("warning"):
+                    log(self.node_id, f"aviso para {msg.get('id')}: {reply['warning']}")
             else:
                 log(self.node_id, f"REGISTER recusado de {peer.addr[0]}: {reply['error']}")
         elif t == "LEAVE":

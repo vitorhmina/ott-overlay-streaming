@@ -48,17 +48,25 @@ class Bootstrapper:
             result.append({"id": nb, "ip": ip, "port": port})
         return result
 
-    def register(self, nid, src_ip):
-        """Devolve a mensagem de resposta a um REGISTER."""
+    def register(self, nid, src_ip, ips=None):
+        """Devolve a mensagem de resposta a um REGISTER.
+
+        ips: todos os IPs do nó (enviados no REGISTER). Um nó com várias interfaces
+        (ex: um router) liga-se a partir da interface virada para o bootstrapper, que
+        não tem de ser a da configuração; só há problema se o IP da configuração não
+        for de todo deste nó, porque é a esse IP que os vizinhos se vão ligar.
+        """
         if nid not in self.nodes:
             return {"type": "ERROR", "error": f"nó {nid!r} não existe em {self.path}"}
         with self.lock:
             self.registered[nid] = (src_ip, time.time())
         reply = {"type": "NEIGHBORS", "id": nid, "neighbors": self.neighbors_of(nid)}
         expected_ip = self.addr_of(nid)[0]
-        if src_ip != expected_ip:
-            reply["warning"] = (f"registaste-te a partir de {src_ip}, mas a configuração "
-                                f"diz {expected_ip}; os vizinhos vão ligar-se a {expected_ip}")
+        mine = set(ips or [src_ip])
+        if expected_ip not in mine:
+            reply["warning"] = (f"o IP da configuração ({expected_ip}) não é deste nó "
+                                f"(IPs: {', '.join(sorted(mine))}); os vizinhos não se vão "
+                                f"conseguir ligar a ele")
         return reply
 
     def unregister(self, nid):

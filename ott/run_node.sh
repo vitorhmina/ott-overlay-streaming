@@ -48,6 +48,48 @@ node_id() {
   python3 -B "$DIR/topo.py" "$CFG" id 2>/dev/null
 }
 
+# Routers do CORE onde o arranque do Quagga falhou (zebra a correr, ospfd não):
+# reinicia o encaminhamento nesses routers, como o CORE o arranca.
+fix_routing() {
+  local s n conf fixed=()
+  for s in "$SESS"/*; do
+    [ -S "$s" ] || continue
+    n=$(basename "$s"); conf="$SESS/$n.conf"
+    grep -rqs "router ospf" "$conf/usr.local.etc.quagga/" || continue
+    vcmd -c "$s" -- pgrep -x ospfd >/dev/null 2>&1 && continue
+    vcmd -c "$s" -- pkill -x zebra >/dev/null 2>&1
+    vcmd -c "$s" -- bash -c "cd $conf && bash quaggaboot.sh zebra" >/dev/null 2>&1
+    fixed+=("$n")
+  done
+  if [ ${#fixed[@]} -gt 0 ]; then
+    echo "OSPF não estava a correr em: ${fixed[*]} (reiniciado)"
+  fi
+}
+
+# Espera (até 90 s) que cada nó da config chegue ao bootstrapper por IP;
+# no fim lista os que não chegam (problema de encaminhamento no underlay).
+wait_routes() {
+  local boot_ip=$1 s tmp pending=("${@:2}") still deadline=$((SECONDS + 90))
+  echo "à espera que todos os nós cheguem ao bootstrapper ($boot_ip) ..."
+  while [ ${#pending[@]} -gt 0 ] && [ $SECONDS -lt $deadline ]; do
+    tmp=$(mktemp -d)
+    for s in "${pending[@]}"; do
+      ( vcmd -c "$s" -- ping -c1 -W1 "$boot_ip" >/dev/null 2>&1 && touch "$tmp/$(basename "$s")" ) &
+    done
+    wait
+    still=()
+    for s in "${pending[@]}"; do [ -e "$tmp/$(basename "$s")" ] || still+=("$s"); done
+    rm -rf "$tmp"; pending=("${still[@]}")
+    [ ${#pending[@]} -gt 0 ] && sleep 3
+  done
+  if [ ${#pending[@]} -eq 0 ]; then
+    echo "encaminhamento OK: todos os nós chegam ao bootstrapper"
+  else
+    echo "AVISO: sem caminho até ao bootstrapper (vão continuar a tentar):"
+    for s in "${pending[@]}"; do echo "    ${ID_OF[$s]} ($(basename "$s"))"; done
+  fi
+}
+
 # --- comandos escritos na consola de um nó (links para este script) ---
 NAME="$(basename "$0")"
 if [ "$NAME" != run_node.sh ]; then
@@ -131,15 +173,19 @@ all)
 
   # cada nó da sessão descobre o seu id; os que não estão na config ficam de fora
   BOOT_ID=$(python3 -B "$DIR/topo.py" "$CFG" boot)
-  BOOT_SOCK=; OTHERS=(); N=0
+  BOOT_SOCK=; OTHERS=(); N=0; declare -A ID_OF
   for s in "$SESS"/*; do
     [ -S "$s" ] || continue
     id=$(vcmd -c "$s" -- "$DIR/run_node.sh" id 2>/dev/null)
     [ -n "$id" ] || continue
-    N=$((N + 1))
+    N=$((N + 1)); ID_OF[$s]=$id
     if [ "$id" = "$BOOT_ID" ]; then BOOT_SOCK=$s; else OTHERS+=("$s"); fi
   done
   [ -n "$BOOT_SOCK" ] || { echo "o bootstrapper $BOOT_ID não está nesta sessão (config errada?)"; exit 1; }
+
+  # o overlay assenta no encaminhamento IP do underlay: confirmar que funciona
+  fix_routing
+  wait_routes "$(python3 -B "$DIR/topo.py" "$CFG" ip "$BOOT_ID")" "${OTHERS[@]}"
 
   run() {
     echo "a lançar $(basename "$1") ..."

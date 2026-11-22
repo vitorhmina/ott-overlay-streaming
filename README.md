@@ -73,7 +73,7 @@ Needs CORE and Python 3. Deploying writes to `/opt/ott`, `/usr/local/bin` and `/
    sudo /opt/ott/run_node.sh all     # start the bootstrapper, then every other node in the config
    ```
 
-   `all` ends with `26 logs, 26 processos (esperado: 26 e 26)`. Running it again restarts everything.
+   `all` first checks the underlay routing and prints `encaminhamento OK: todos os nós chegam ao bootstrapper`. It ends with `26 logs, 26 processos (esperado: 26 e 26)`. Running it again restarts everything.
 
 3. Open the node consoles **after** the deploy. Each console shows its node's startup and then its live log.
 
@@ -190,7 +190,8 @@ S16  start           routes come back within ~10 s
 
 ## Known limitations
 
-- C27 (`10.0.24.2`) and C31 (`10.0.28.2`) are not reachable at the IPs in the config, and some nodes register from a different interface (`aviso do bootstrapper` in the log).
+- CORE sometimes fails to start OSPF (`ospfd`) on some routers. Everything behind those routers then cannot reach the rest of the network, which is what made C27 and C31 look unreachable in earlier runs. Before starting the nodes, `all` restarts routing on any router where `ospfd` is not running. It then waits up to 90 s for every node to reach the bootstrapper, and lists the ones that still cannot.
+- When a node registers, it sends all of its IPs. The bootstrapper warns (`aviso do bootstrapper`) only if the IP in the config is not one of them, because neighbours would then fail to connect to it.
 - Each node forwards a flow over one route at a time; the other candidates are only kept for failover.
 - DEACTIVATE is not repeated. A destination is removed by DEACTIVATE or when its link goes down.
 - Scripts must have LF line endings (`.gitattributes` enforces it). If you get `bad interpreter: /bin/bash^M`, run `sed -i 's/\r$//' ott/*.sh`.

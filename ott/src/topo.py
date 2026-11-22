@@ -6,6 +6,7 @@ Uso:
                                ou o hostname se for um id da config); vazio se nenhum
     topo.py CONFIG args ID     argumentos do ott.py para o nó ID
     topo.py CONFIG boot        id do bootstrapper
+    topo.py CONFIG ip ID       IP do nó ID na config
 
 Campos usados (além de ip/port/neighbors, lidos pelo bootstrap.py):
     "bootstrapper": "S16"            nó que lê a config (omissão: 1.º nó com "serve")
@@ -77,6 +78,8 @@ def main():
         print(my_id(cfg))
     elif cmd == "boot":
         print(bootstrapper(cfg))
+    elif cmd == "ip" and len(sys.argv) > 3:
+        print(cfg["nodes"][sys.argv[3]]["ip"])
     elif cmd == "args" and len(sys.argv) > 3:
         if sys.argv[3] not in cfg["nodes"]:
             sys.exit(f"{sys.argv[3]} não existe em {path}")
