@@ -44,7 +44,7 @@ Control messages are JSON with a 4-byte length prefix, sent over the TCP link be
 
 | Message | Fields | Purpose |
 | --- | --- | --- |
-| `REGISTER` / `NEIGHBORS` | `id` / `neighbors` | Node asks the bootstrapper for its neighbours |
+| `REGISTER` / `NEIGHBORS` | `id, ips` / `neighbors` | Node asks the bootstrapper for its neighbours. If the config IP is not one of the node's `ips`, the reply carries a warning (`bootstrapper warning`), since neighbours would fail to connect |
 | `HELLO` | `from` | Identifies each end of a new link |
 | `HEARTBEAT` / `HEARTBEAT_ACK` | `ts` | Every 2 s. Measures RTT; a neighbour silent for 6 s is dropped |
 | `LEAVE` | `from` | Clean exit, sent to neighbours and the bootstrapper |
@@ -55,10 +55,10 @@ Control messages are JSON with a 4-byte length prefix, sent over the TCP link be
 Each node keeps one route per (server, flow):
 
 ```text
-S16/F1  origem=O7  métrica=4 saltos/16.9ms  destinos=C21,O3  estado=ativa  alternativas=O6
+S16/F1  origin=O7  metric=4 hops/16.9ms  dests=C21,O3  state=active  alternatives=O6
 ```
 
-`origem` is the upstream neighbour on the best path and `destinos` are the downstream neighbours that sent ACTIVATE (`(local)` if this node plays the flow). `alternativas` lists the other neighbours that announced the flow, used for failover. Candidates that have not announced for 15 s expire.
+`origin` is the upstream neighbour on the best path and `dests` are the downstream neighbours that sent ACTIVATE (`(local)` if this node plays the flow). `alternatives` lists the other neighbours that announced the flow, used for failover. Candidates that have not announced for 15 s expire.
 
 ## How to run
 
@@ -73,7 +73,7 @@ Needs CORE and Python 3. Deploying writes to `/opt/ott`, `/usr/local/bin` and `/
    sudo /opt/ott/run_node.sh all     # start the bootstrapper, then every other node in the config
    ```
 
-   `all` first checks the underlay routing and prints `encaminhamento OK: todos os nós chegam ao bootstrapper`. It ends with `26 logs, 26 processos (esperado: 26 e 26)`. Running it again restarts everything.
+   `all` first checks the underlay routing. CORE sometimes fails to start OSPF on some routers, which leaves everything behind them unreachable, so `all` restarts routing on any router where `ospfd` is not running (`OSPF was not running on: ...`). It then waits up to 90 s until every node can reach the bootstrapper and prints `routing OK: every node reaches the bootstrapper`, or lists the nodes that still cannot. It ends with `26 logs, 26 processes (expected: 26 and 26)`. Running it again restarts everything.
 
 3. Open the node consoles **after** the deploy. Each console shows its node's startup and then its live log.
 
@@ -97,7 +97,7 @@ To run a node by hand in the foreground instead:
 /opt/ott/run_node.sh --id C1 --bootstrap 10.0.10.10 --play S1/F1
 ```
 
-Options: `--connect IP[:PORT]` (manual neighbours, no bootstrapper), `--metric hops|delay` (use the same on every node), `--port N` (default 5000).
+Options: `--connect IP[:PORT]` (manual neighbours, no bootstrapper), `--metric hops|delay` (use the same on every node; `all --metric delay` sets it for all nodes), `--port N` (default 5000).
 
 ### Console commands
 
@@ -114,87 +114,121 @@ Options: `--connect IP[:PORT]` (manual neighbours, no bootstrapper), `--metric h
 
 Stop everything from the host with `sudo pkill -f ott.py; sudo pkill -f "sleep infinity"`, or stop the CORE session.
 
-## Testing on the underlay topology
+## Assignment requirements (stages 1–3)
 
-Each step names the console to type in and what to look for.
+The assignment's minimum requirements (pages 2–3) and how to check each one on the underlay topology. Start from a fresh `sudo /opt/ott/run_node.sh all` and wait about 10 s for the first route announcements. Each line names the node console to type in and what to look for.
 
-**1. Routes are built** (about 10 s after `all`)
-
-```text
-O2   routes          S16/F1 and S16/F2, estado=inativa
-O7   routes          S16/F1 origem=O8, 3 saltos, alternativas=O6
-```
-
-**2. Activation**
+**1. An overlay node is a program started manually on a machine of the IP network**
 
 ```text
-C19  play S16/F1
-O1   routes          S16/F1 estado=ativa, destinos=C19
-O7   routes          destinos=C21,O3      (the flow is replicated at O7)
-S16  routes          destinos=O10
-C19  stop S16/F1     O1 goes back to inativa; then play S16/F1 again
+C22  kill
+C22  /opt/ott/run_node.sh --id C22 --bootstrap 10.0.22.10    runs in the foreground: registers, connects to O7
+C22  quit                                                    leaves cleanly; then 'start' to run it in the background again
 ```
 
-**3. PING**
+**2. Overlay nodes are created and destroyed dynamically**
 
 ```text
-S16  probe F1        "PING S16/F1 #... enviado para O10"
-C21  (log)           CHEGOU: S16>O10>O8>O7>C21
-C19  (log)           CHEGOU: S16>O10>O8>O7>O3>O1>C19
-S16  probe F2        "sem destinos ativos, PING não enviado"
+O8   kill clean      O7 logs "left (LEAVE): O8"; S16 'nodes' shows O8 "not registered"
+O8   start           O8 registers again; O7 logs "HELLO from O8@..."
+O8   kill            crash: O7 logs "connection closed: O8"
+O8   start
 ```
 
-The servers also send a PING every 20 s on their own. To see a PING's trip node by node:
+**3. A joining node opens and keeps TCP connections with X neighbours**
+
+```text
+O7   peers           O3, O4, O6, O8, C21, C22, C31, each with its RTT, and nothing under "missing"
+```
+
+The links are kept alive with HEARTBEAT every 2 s. A frozen neighbour is dropped after 6 s:
+
+```text
+O8   pkill -STOP -f "ott.py --id O8"     after ~6 s O7 logs "timeout (6s without reply): O8"
+O8   pkill -CONT -f "ott.py --id O8"     O8 reconnects
+```
+
+**4. A starting node only needs to know one other node, which gives it its neighbours**
+
+```text
+O7   (console startup)   the start command has only "--bootstrap 10.0.22.10"; then
+                         "registered with bootstrapper 10.0.22.10:5000" and "neighbors: O3(...), O4(...), ..."
+S16  nodes               every node with its neighbours and "registered Ns ago"
+```
+
+**5. Each node keeps a route table (flow, cost, origin, destinations, state)**
+
+```text
+O7   routes          S16/F1  origin=O8  metric=3 hops/...  dests=-  state=inactive  alternatives=O6
+```
+
+Routes are built by the servers' announcements and stay inactive until a client asks for the flow.
+
+**6. Alternative routes and several clients at the same time**
+
+```text
+O7   routes          alternatives=O6: a second path to S16 through O9 and O6
+C21  play S16/F1
+C19  play S16/F1     two clients on the same flow
+O7   routes          dests=C21,O3: the flow arrives once from O8 and is copied to both
+O1   routes          S16/F1 state=active, dests=C19
+S16  routes          dests=O10: the server sends a single copy
+```
+
+**7. The network is monitored and routes follow nodes joining and leaving and changes in the network**
+
+Nodes leaving and joining (with C21 still playing S16/F1):
+
+```text
+O8   kill            O7 logs "route S16/F1: origin O8 -> O6"; C21's next ARRIVED path goes through O9>O6
+O8   start           within ~10 s O7 switches back to origin=O8
+S16  kill            after ~15 s O10 logs "lost origin S16" and "route S16/F1 expired"; S26's routes stay
+S16  start           the routes come back within ~10 s
+```
+
+Taking a link down in CORE triggers the same failover. Changes in link delay are followed when the nodes use the delay metric (see requirement 10).
+
+**8. Overlay nodes forward the data according to their route table**
+
+The PING follows the active routes only (with C21 and C19 playing S16/F1):
+
+```text
+S16  probe F1        "PING S16/F1 #N sent to O10"
+C21  (log)           "ARRIVED: S16>O10>O8>O7>C21"
+C19  (log)           "ARRIVED: S16>O10>O8>O7>O3>O1>C19"
+S16  probe F2        "no active destinations, PING not sent": no client, no traffic
+```
+
+From WSL, `grep "#N " /tmp/ott_*.log` (with the PING's number) lists every node it went through. Nodes outside the active routes, such as O2 or O5, never log it.
+
+**9. At least two servers, each offering at least two flows**
+
+```text
+S16  routes          S16/F1 and S16/F2 (origin=-, 0 hops)
+S26  routes          S26/F1 and S26/F2
+C21  play S26/F2
+S26  probe F2        C21 logs "ARRIVED: S26>O3>O7>C21"
+```
+
+The flows are announced, activated and probed here; the actual video is sent in stage 4.
+
+**10. Network metrics are used to build the routes**
+
+Every ANNOUNCE carries the hop count and the delay summed along the path (RTT/2 per link, measured by the heartbeats). Restart with the delay metric, so routes prefer the fastest path, and slow down the O8–O7 link (n8's `eth1`):
 
 ```bash
-grep "PING S16/F1" /tmp/ott_*.log | tail -15
+sudo /opt/ott/run_node.sh all --metric delay
+S=$(ls -d /tmp/pycore.* | head -1)
+sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 60ms   # O7 logs "origin O8 -> O6"
+sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 1ms    # back to normal: O7 returns to O8
 ```
 
-**4. Failover**
-
-```text
-O8   kill clean      O7 logs "saiu (LEAVE)" and "origem O8 -> O6"
-C21  (log)           within ~10 s the CHEGOU path goes through O9 and O6
-S16  nodes           O8 "não registado"
-O8   start           within ~10 s O7 switches back to origem=O8
-```
-
-**5. Leaving and failure detection**
-
-```text
-O8   kill                                  crash: O7 logs "connection closed: O8"; S16 still lists O8 as registered
-O8   start
-O8   pkill -STOP -f "ott.py --id O8"       frozen node: after ~6 s O7 logs "timeout (6s sem resposta): O8"
-O8   pkill -CONT -f "ott.py --id O8"
-C21  kill clean                            O7: destinos=-, estado=inativa
-C21  start, then play S16/F1
-```
-
-**6. Second server**
-
-```text
-C21  play S26/F1
-O3   routes          S26/F1 estado=ativa
-S26  probe F1        C21 logs CHEGOU starting with S26>O3>...
-```
-
-**7. Server down**
-
-```text
-S16  kill            after ~15 s O10 logs "perdi a origem S16" and "rota S16/F1 expirou"
-O7   routes          S16 routes gone, S26 routes still there
-S16  start           routes come back within ~10 s
-```
-
-**8. Delay metric:** run every node with `--metric delay` and add delay to a link in CORE. The routes move away from that link.
+`routes` on O7 shows the delay of each path. The delay can also be set by editing the link in the CORE GUI.
 
 ## Known limitations
 
-- CORE sometimes fails to start OSPF (`ospfd`) on some routers. Everything behind those routers then cannot reach the rest of the network, which is what made C27 and C31 look unreachable in earlier runs. Before starting the nodes, `all` restarts routing on any router where `ospfd` is not running. It then waits up to 90 s for every node to reach the bootstrapper, and lists the ones that still cannot.
-- When a node registers, it sends all of its IPs. The bootstrapper warns (`aviso do bootstrapper`) only if the IP in the config is not one of them, because neighbours would then fail to connect to it.
 - Each node forwards a flow over one route at a time; the other candidates are only kept for failover.
 - DEACTIVATE is not repeated. A destination is removed by DEACTIVATE or when its link goes down.
-- Scripts must have LF line endings (`.gitattributes` enforces it). If you get `bad interpreter: /bin/bash^M`, run `sed -i 's/\r$//' ott/*.sh`.
 
 ## Repository
 

@@ -1,6 +1,6 @@
-"""Bootstrapper: conhece a topologia overlay a partir de um ficheiro JSON.
+"""Bootstrapper: knows the whole overlay from a JSON config file.
 
-Formato do ficheiro (ver config/cenario1.json):
+File format (see config/cenario1.json):
 {
   "port": 5000,
   "nodes": {
@@ -9,8 +9,8 @@ Formato do ficheiro (ver config/cenario1.json):
     ...
   }
 }
-As ligações são tornadas simétricas: se A lista B, B fica também com A.
-Os campos "bootstrapper", "serve" e "play" são lidos pelo topo.py (arranque dos nós).
+Links are made symmetric: if A lists B, B also gets A.
+The "bootstrapper", "serve" and "play" fields are read by topo.py (node startup).
 """
 import json
 import threading
@@ -25,16 +25,16 @@ class Bootstrapper:
         self.default_port = cfg.get("port", 5000)
         self.nodes = cfg["nodes"]
         self.warnings = []
-        # tornar as ligações simétricas
+        # make the links symmetric
         for nid, info in self.nodes.items():
             for nb in info.get("neighbors", []):
                 if nb not in self.nodes:
-                    raise ValueError(f"{nid} tem vizinho desconhecido {nb!r} em {path}")
+                    raise ValueError(f"{nid} has unknown neighbor {nb!r} in {path}")
                 other = self.nodes[nb].setdefault("neighbors", [])
                 if nid not in other:
                     other.append(nid)
-                    self.warnings.append(f"ligação {nb}-{nid} acrescentada para ser simétrica")
-        self.registered = {}  # id -> (ip, hora do registo)
+                    self.warnings.append(f"link {nb}-{nid} added to make it symmetric")
+        self.registered = {}  # id -> (ip, registration time)
         self.lock = threading.Lock()
 
     def addr_of(self, nid):
@@ -49,24 +49,24 @@ class Bootstrapper:
         return result
 
     def register(self, nid, src_ip, ips=None):
-        """Devolve a mensagem de resposta a um REGISTER.
+        """Return the reply to a REGISTER.
 
-        ips: todos os IPs do nó (enviados no REGISTER). Um nó com várias interfaces
-        (ex: um router) liga-se a partir da interface virada para o bootstrapper, que
-        não tem de ser a da configuração; só há problema se o IP da configuração não
-        for de todo deste nó, porque é a esse IP que os vizinhos se vão ligar.
+        ips: every IP of the node (sent in REGISTER). A node with several interfaces
+        (e.g. a router) connects from the interface facing the bootstrapper, which need not
+        be the configured one. It is only a problem if the configured IP is not the node's
+        at all, because that is the IP its neighbors connect to.
         """
         if nid not in self.nodes:
-            return {"type": "ERROR", "error": f"nó {nid!r} não existe em {self.path}"}
+            return {"type": "ERROR", "error": f"node {nid!r} is not in {self.path}"}
         with self.lock:
             self.registered[nid] = (src_ip, time.time())
         reply = {"type": "NEIGHBORS", "id": nid, "neighbors": self.neighbors_of(nid)}
         expected_ip = self.addr_of(nid)[0]
         mine = set(ips or [src_ip])
         if expected_ip not in mine:
-            reply["warning"] = (f"o IP da configuração ({expected_ip}) não é deste nó "
-                                f"(IPs: {', '.join(sorted(mine))}); os vizinhos não se vão "
-                                f"conseguir ligar a ele")
+            reply["warning"] = (f"configured IP {expected_ip} is not one of this node's IPs "
+                                f"({', '.join(sorted(mine))}); neighbors will not be able "
+                                f"to connect to it")
         return reply
 
     def unregister(self, nid):
@@ -82,8 +82,8 @@ class Bootstrapper:
             ip, _ = self.addr_of(nid)
             nbs = ",".join(self.nodes[nid].get("neighbors", []))
             if nid in reg:
-                state = f"registado há {now - reg[nid][1]:.0f}s"
+                state = f"registered {now - reg[nid][1]:.0f}s ago"
             else:
-                state = "não registado"
-            lines.append(f"    {nid:4} {ip:15} vizinhos={nbs:15} {state}")
+                state = "not registered"
+            lines.append(f"    {nid:4} {ip:15} neighbors={nbs:15} {state}")
         return lines

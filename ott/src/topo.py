@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Lê o ficheiro de configuração do overlay para o run_node.sh.
+"""Reads the overlay config for run_node.sh.
 
-Uso:
-    topo.py CONFIG id          id deste nó (o nó da config com um dos IPs locais,
-                               ou o hostname se for um id da config); vazio se nenhum
-    topo.py CONFIG args ID     argumentos do ott.py para o nó ID
-    topo.py CONFIG boot        id do bootstrapper
-    topo.py CONFIG ip ID       IP do nó ID na config
+Usage:
+    topo.py CONFIG id          this node's id (the config node owning one of the local IPs,
+                               or the hostname if it is a config id); empty if none
+    topo.py CONFIG args ID     ott.py arguments for node ID
+    topo.py CONFIG boot        bootstrapper id
+    topo.py CONFIG ip ID       node ID's IP in the config
 
-Campos usados (além de ip/port/neighbors, lidos pelo bootstrap.py):
-    "bootstrapper": "S16"            nó que lê a config (omissão: 1.º nó com "serve")
-    "serve": ["F1", "F2"]            fluxos servidos por este nó
-    "play":  ["S16/F1"]              fluxos que este cliente ativa ao arrancar
+Fields used (besides ip/port/neighbors, which bootstrap.py reads):
+    "bootstrapper": "S16"      node that reads the config (default: first node with "serve")
+    "serve": ["F1", "F2"]      flows served by this node
+    "play":  ["S16/F1"]        flows this client activates at startup
 """
 import json
 import socket
@@ -54,7 +54,7 @@ def args_for(cfg, path, nid):
     info = nodes[nid]
     args = []
     port = info.get("port", default_port)
-    if port != 5000:                       # 5000 = porta por omissão do ott.py
+    if port != 5000:                       # 5000 = ott.py's default port
         args += ["--port", str(port)]
     boot = bootstrapper(cfg)
     if nid == boot:
@@ -82,7 +82,7 @@ def main():
         print(cfg["nodes"][sys.argv[3]]["ip"])
     elif cmd == "args" and len(sys.argv) > 3:
         if sys.argv[3] not in cfg["nodes"]:
-            sys.exit(f"{sys.argv[3]} não existe em {path}")
+            sys.exit(f"{sys.argv[3]} is not in {path}")
         print(args_for(cfg, path, sys.argv[3]))
     else:
         sys.exit(__doc__)

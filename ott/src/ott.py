@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Ponto de entrada do nó OTT.
+"""OTT node entry point.
 
-Bootstrapper (lê a topologia do ficheiro):
+Bootstrapper (reads the overlay from the config file):
     python3 ott.py --id S1 --config config/cenario1.json
-Outros nós (pedem os vizinhos ao bootstrapper):
+Other nodes (ask the bootstrapper for their neighbors):
     python3 ott.py --id O1 --bootstrap 10.0.10.10
-Modo manual (sem bootstrapper):
+Manual mode (no bootstrapper):
     python3 ott.py --id O1 --connect 10.0.10.10 [--connect IP ...]
 
-Etapa 2 (rotas): --serve FLUXO (repetível) anuncia fluxos como servidor;
-    --play SERVIDOR/FLUXO ativa o fluxo assim que a rota for anunciada (cliente).
-    --metric hops|delay escolhe a métrica de seleção de rotas.
+Routes: --serve FLOW (repeatable) announces a flow as its server;
+    --play SERVER/FLOW activates the flow as soon as its route is announced (client);
+    --metric hops|delay picks the route metric.
 
-Comandos no terminal: hello, peers, nodes (só no bootstrapper), routes,
-                      play [S/F], stop [S/F], probe F (só no servidor), quit
+Console commands: hello, peers, nodes (bootstrapper only), routes,
+                  play [S/F], stop [S/F], probe F (server only), quit
 """
 import argparse
 import hashlib
@@ -25,6 +25,7 @@ from node import DEFAULT_PORT, Node, log
 
 
 def code_version():
+    """Hash of the .py files: the same value on every node means the same code."""
     h = hashlib.md5()
     for p in sorted(pathlib.Path(__file__).resolve().parent.glob("*.py")):
         h.update(p.read_bytes())
@@ -37,41 +38,41 @@ def parse_addr(text, default_port):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Nó overlay OTT")
-    ap.add_argument("--id", help="nome do nó (S1, O1, C1, ...)")
+    ap = argparse.ArgumentParser(description="OTT overlay node")
+    ap.add_argument("--id", help="node name (S1, O1, C1, ...)")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
-    ap.add_argument("--config", metavar="FICHEIRO",
-                    help="este nó é o bootstrapper e lê a topologia deste ficheiro")
+    ap.add_argument("--config", metavar="FILE",
+                    help="this node is the bootstrapper and reads the overlay from FILE")
     ap.add_argument("--bootstrap", metavar="IP[:PORT]",
-                    help="endereço do bootstrapper a quem pedir os vizinhos")
+                    help="bootstrapper address to get the neighbors from")
     ap.add_argument("--connect", action="append", default=[], metavar="IP[:PORT]",
-                    help="modo manual: vizinho a que me ligo (pode repetir-se)")
-    ap.add_argument("--serve", action="append", default=[], metavar="FLUXO",
-                    help="este nó é servidor deste fluxo (pode repetir-se)")
-    ap.add_argument("--play", action="append", default=[], metavar="SERVIDOR/FLUXO",
-                    help="cliente: ativar este fluxo quando a rota existir")
+                    help="manual mode: neighbor to connect to (repeatable)")
+    ap.add_argument("--serve", action="append", default=[], metavar="FLOW",
+                    help="this node serves FLOW (repeatable)")
+    ap.add_argument("--play", action="append", default=[], metavar="SERVER/FLOW",
+                    help="client: activate this flow once its route exists (repeatable)")
     ap.add_argument("--metric", choices=["hops", "delay"], default="hops")
-    ap.add_argument("--version", action="store_true", help="mostra a versão e sai")
+    ap.add_argument("--version", action="store_true", help="print the code version and exit")
     args = ap.parse_args()
 
     if args.version:
         print(code_version())
         return
     if not args.id:
-        ap.error("--id é obrigatório")
+        ap.error("--id is required")
     if args.config and args.bootstrap:
-        ap.error("usa --config (sou o bootstrapper) ou --bootstrap (não sou), não os dois")
+        ap.error("use --config (bootstrapper) or --bootstrap (other nodes), not both")
 
     bootstrapper = None
     if args.config:
         try:
             bootstrapper = Bootstrapper(args.config)
         except (OSError, ValueError, KeyError) as e:
-            sys.exit(f"erro no ficheiro de configuração: {e}")
+            sys.exit(f"config file error: {e}")
         if args.id not in bootstrapper.nodes:
-            sys.exit(f"{args.id} não existe em {args.config}")
+            sys.exit(f"{args.id} is not in {args.config}")
 
-    log(args.id, f"a arrancar, code version {code_version()} "
+    log(args.id, f"starting, code version {code_version()} "
                  f"({pathlib.Path(__file__).resolve().parent})")
     node = Node(args.id, args.port, bootstrapper, args.metric)
     for flow in args.serve:
@@ -79,7 +80,7 @@ def main():
     for item in args.play:
         s, _, f = item.partition("/")
         if not f:
-            ap.error("--play tem o formato SERVIDOR/FLUXO")
+            ap.error("--play takes SERVER/FLOW")
         node.router.play(s, f)
     node.start(targets=[parse_addr(t, args.port) for t in args.connect],
                bootstrap_addr=parse_addr(args.bootstrap, DEFAULT_PORT) if args.bootstrap else None)
@@ -99,7 +100,7 @@ def main():
                 parts = cmd.split()
                 key = node.router.resolve(parts[1] if len(parts) > 1 else None)
                 if key is None:
-                    print("uso: play|stop SERVIDOR/FLUXO", flush=True)
+                    print("usage: play|stop SERVER/FLOW", flush=True)
                 else:
                     fn = node.router.play if parts[0] == "play" else node.router.stop
                     node.apply(fn(*key))
@@ -110,11 +111,11 @@ def main():
             elif cmd == "quit":
                 break
             elif cmd:
-                print("comandos: hello, peers, nodes, routes, play, stop, probe, quit", flush=True)
+                print("commands: hello, peers, nodes, routes, play, stop, probe, quit", flush=True)
     except KeyboardInterrupt:
         pass
     node.leave()
-    log(args.id, "a sair")
+    log(args.id, "exiting")
 
 
 if __name__ == "__main__":

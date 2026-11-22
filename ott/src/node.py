@@ -1,22 +1,19 @@
-"""Nó overlay: escuta em TCP, liga-se a vizinhos, troca HELLO full-duplex.
+"""Overlay node: listens on TCP, connects to its neighbors, exchanges full-duplex HELLO.
 
-Construção do overlay (duas estratégias):
-  * manual:       --connect IP ... indica diretamente os vizinhos;
-  * bootstrapper: --bootstrap IP envia REGISTER ao bootstrapper, que responde
-                  NEIGHBORS com a lista de vizinhos lida do ficheiro de configuração.
-                  Para cada par de vizinhos só um lado inicia a ligação: o de id maior.
-                  Ao sair (quit), o nó envia LEAVE aos vizinhos e ao bootstrapper.
+Overlay construction (two strategies):
+  * manual:       --connect IP ... gives the neighbors directly;
+  * bootstrapper: --bootstrap IP sends REGISTER to the bootstrapper, which replies with
+                  NEIGHBORS, the neighbor list read from its config file.
+                  For each pair of neighbors only one side opens the link: the higher id.
+                  On a clean exit (quit) the node sends LEAVE to its neighbors and the bootstrapper.
 
-Heartbeat: a cada HEARTBEAT_INTERVAL envia HEARTBEAT a todos os vizinhos, que
-respondem com HEARTBEAT_ACK; um vizinho de quem nada se recebe há DEAD_AFTER
-segundos é dado como morto e removido. O ACK serve também para medir o RTT.
-(A mensagem PING fica reservada para o teste de percursos da etapa 3.)
-Só se envia HEARTBEAT/ANNOUNCE/PING a ligações já identificadas (HELLO recebido),
-para nunca escrever numa ligação curta de REGISTER/LEAVE.
-Rotas (etapa 2) e PING (etapa 3): ver routing.py. O Node só transporta as
-mensagens e executa as ações que o Router decide.
-Religação: os vizinhos a que este nó deve ligar-se são religados
-automaticamente quando a ligação cai e o vizinho volta.
+Heartbeat: every HEARTBEAT_INTERVAL a HEARTBEAT goes to each neighbor, which answers with
+HEARTBEAT_ACK (also used to measure RTT). A neighbor silent for DEAD_AFTER seconds is dropped.
+HEARTBEAT/ANNOUNCE/PING are only sent to identified links (HELLO received), so they never
+reach a short-lived REGISTER/LEAVE connection.
+Links this node opened are reopened automatically when they drop and the neighbor returns.
+Routes (stage 2) and PING (stage 3) live in routing.py; the Node only carries the messages
+and executes the actions the Router returns.
 """
 import os
 import socket
@@ -27,13 +24,13 @@ from messages import recv_msg, send_msg
 from routing import ANNOUNCE_INTERVAL, PING_INTERVAL, Router
 from topo import local_ips
 
-# mensagens que só um vizinho envia: identificam a ligação mesmo antes do HELLO chegar
+# messages only a neighbor sends: they identify the link even before its HELLO arrives
 NEIGHBOR_MSGS = {"HEARTBEAT", "HEARTBEAT_ACK", "ANNOUNCE", "PING", "ACTIVATE", "DEACTIVATE"}
 
 DEFAULT_PORT = 5000
-HEARTBEAT_INTERVAL = 2.0  # segundos entre HEARTBEATs
-DEAD_AFTER = 6.0          # sem notícias há este tempo -> vizinho morto
-RECONNECT_EVERY = 3.0     # intervalo entre tentativas de religação / registo
+HEARTBEAT_INTERVAL = 2.0  # seconds between HEARTBEATs
+DEAD_AFTER = 6.0          # silent for this long -> neighbor is dead
+RECONNECT_EVERY = 3.0     # seconds between reconnect / register attempts
 
 
 def log(node_id, text):
@@ -41,15 +38,15 @@ def log(node_id, text):
 
 
 class Peer:
-    """Uma ligação TCP a um vizinho, com a sua thread de leitura."""
+    """A TCP link to a neighbor, with its own reader thread."""
 
     def __init__(self, node, sock, addr, target=None):
         self.node, self.sock, self.addr = node, sock, addr
-        self.target = target          # (ip, port) se fui eu que liguei
+        self.target = target          # (ip, port) if this node opened the link
         self.peer_id = None
-        self.transient = False        # ligação curta de REGISTER/LEAVE (não é vizinho)
-        self.last_seen = time.time()  # última mensagem recebida
-        self.rtt_ms = None            # medido com HEARTBEAT/HEARTBEAT_ACK
+        self.transient = False        # short REGISTER/LEAVE connection, not a neighbor
+        self.last_seen = time.time()  # last message received
+        self.rtt_ms = None            # measured with HEARTBEAT/HEARTBEAT_ACK
         self.lock = threading.Lock()
 
     def send(self, msg):
@@ -79,11 +76,11 @@ class Peer:
 class Node:
     def __init__(self, node_id, port, bootstrapper=None, metric="hops"):
         self.node_id, self.port = node_id, port
-        self.bootstrapper = bootstrapper  # objeto Bootstrapper se este nó o for
-        self.bootstrap_addr = None        # (ip, port) do bootstrapper, se usado
+        self.bootstrapper = bootstrapper  # Bootstrapper object if this node is the bootstrapper
+        self.bootstrap_addr = None        # (ip, port) of the bootstrapper, if used
         self.peers = []
-        self.targets = []                 # (ip, port) a que devo estar sempre ligado
-        self.expected = {}                # id -> (ip, port): vizinhos segundo o bootstrapper
+        self.targets = []                 # (ip, port) this node must stay connected to
+        self.expected = {}                # id -> (ip, port): neighbors given by the bootstrapper
         self.lock = threading.Lock()
         self.router = Router(node_id, lambda t: log(node_id, t), metric)
 
@@ -94,7 +91,7 @@ class Node:
         threading.Thread(target=self._reconnect_loop, daemon=True).start()
         threading.Thread(target=self._route_loop, daemon=True).start()
         if self.bootstrapper:
-            # sou o bootstrapper: os meus vizinhos vêm diretamente do ficheiro
+            # this node is the bootstrapper: its neighbors come straight from the config
             for w in self.bootstrapper.warnings:
                 log(self.node_id, f"config: {w}")
             self.bootstrapper.register(self.node_id, self.bootstrapper.addr_of(self.node_id)[0])
@@ -103,14 +100,14 @@ class Node:
             self.bootstrap_addr = bootstrap_addr
             threading.Thread(target=self._register_loop, daemon=True).start()
 
-    # ---------- servidor ----------
+    # ---------- server side ----------
     def _listen(self):
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(("0.0.0.0", self.port))
         srv.listen()
         role = " (bootstrapper)" if self.bootstrapper else ""
-        log(self.node_id, f"a escutar em 0.0.0.0:{self.port}{role}")
+        log(self.node_id, f"listening on 0.0.0.0:{self.port}{role}")
         threading.Thread(target=self._accept_loop, args=(srv,), daemon=True).start()
 
     def _accept_loop(self, srv):
@@ -118,9 +115,9 @@ class Node:
             sock, addr = srv.accept()
             self._add_peer(sock, addr)
 
-    # ---------- registo no bootstrapper ----------
+    # ---------- bootstrapper registration ----------
     def _register_loop(self):
-        """Envia REGISTER ao bootstrapper até obter a lista de vizinhos."""
+        """Send REGISTER to the bootstrapper until it returns the neighbor list."""
         ip, port = self.bootstrap_addr
         last_err = None
         while True:
@@ -131,34 +128,34 @@ class Node:
                     reply = recv_msg(s)
             except OSError as e:
                 if str(e) != last_err:
-                    log(self.node_id, f"bootstrapper {ip}:{port} indisponível ({e}), "
-                                      f"vou tentando a cada {RECONNECT_EVERY:.0f}s")
+                    log(self.node_id, f"bootstrapper {ip}:{port} unavailable ({e}), "
+                                      f"retrying every {RECONNECT_EVERY:.0f}s")
                 last_err = str(e)
                 time.sleep(RECONNECT_EVERY)
                 continue
             if reply and reply.get("type") == "ERROR":
-                log(self.node_id, f"registo recusado: {reply.get('error')}; a terminar")
+                log(self.node_id, f"registration refused: {reply.get('error')}; exiting")
                 os._exit(1)
             if not reply or reply.get("type") != "NEIGHBORS":
                 time.sleep(RECONNECT_EVERY)
                 continue
             if reply.get("warning"):
-                log(self.node_id, f"aviso do bootstrapper: {reply['warning']}")
-            log(self.node_id, f"registado no bootstrapper {ip}:{port}")
+                log(self.node_id, f"bootstrapper warning: {reply['warning']}")
+            log(self.node_id, f"registered with bootstrapper {ip}:{port}")
             self._set_neighbors(reply["neighbors"])
             return
 
     def _set_neighbors(self, neighbors):
-        """Guarda os vizinhos e decide a quem me ligo: só aos de id menor que o meu."""
+        """Store the neighbors; this node opens the links to those with a lower id."""
         self.expected = {n["id"]: (n["ip"], n["port"]) for n in neighbors}
         mine = [n for n in neighbors if n["id"] < self.node_id]
         theirs = [n["id"] for n in neighbors if n["id"] > self.node_id]
         desc = ", ".join(f"{n['id']}({n['ip']})" for n in neighbors) or "-"
-        log(self.node_id, f"vizinhos: {desc}")
+        log(self.node_id, f"neighbors: {desc}")
         if mine:
-            log(self.node_id, f"eu ligo-me a: {', '.join(n['id'] for n in mine)}")
+            log(self.node_id, f"connecting to: {', '.join(n['id'] for n in mine)}")
         if theirs:
-            log(self.node_id, f"à espera que se liguem a mim: {', '.join(theirs)}")
+            log(self.node_id, f"waiting for: {', '.join(theirs)}")
         with self.lock:
             for n in mine:
                 t = (n["ip"], n["port"])
@@ -166,7 +163,7 @@ class Node:
                     self.targets.append(t)
 
     def leave(self):
-        """Saída limpa: avisa vizinhos e bootstrapper."""
+        """Clean exit: tell the neighbors and the bootstrapper."""
         self.broadcast({"type": "LEAVE", "from": self.node_id})
         if self.bootstrap_addr:
             try:
@@ -175,7 +172,7 @@ class Node:
             except OSError:
                 pass
 
-    # ---------- cliente ----------
+    # ---------- client side ----------
     def _connected_to(self, target):
         with self.lock:
             return any(p.target == target for p in self.peers)
@@ -192,7 +189,7 @@ class Node:
         return None
 
     def _reconnect_loop(self):
-        """Mantém-se ligado a todos os targets; só regista mudanças de estado."""
+        """Stay connected to every target; only log when an error changes."""
         failing = {}
         while True:
             with self.lock:
@@ -202,8 +199,8 @@ class Node:
                     continue
                 err = self._try_connect(target)
                 if err and failing.get(target) != err:
-                    log(self.node_id, f"não consigo ligar a {target[0]}:{target[1]} ({err}), "
-                                      f"vou tentando a cada {RECONNECT_EVERY:.0f}s")
+                    log(self.node_id, f"cannot connect to {target[0]}:{target[1]} ({err}), "
+                                      f"retrying every {RECONNECT_EVERY:.0f}s")
                 failing[target] = err
             time.sleep(RECONNECT_EVERY)
 
@@ -216,16 +213,16 @@ class Node:
                 peers = [p for p in self.peers if not p.transient]
             for p in peers:
                 if now - p.last_seen > DEAD_AFTER:
-                    self.remove_peer(p, f"timeout ({DEAD_AFTER:.0f}s sem resposta)")
+                    self.remove_peer(p, f"timeout ({DEAD_AFTER:.0f}s without reply)")
                     continue
                 if p.peer_id is None:
-                    continue              # ainda sem HELLO: pode ser uma ligação de REGISTER
+                    continue              # no HELLO yet: may be a REGISTER connection
                 try:
                     p.send({"type": "HEARTBEAT", "from": self.node_id, "ts": now})
                 except OSError:
-                    self.remove_peer(p, "erro ao enviar")
+                    self.remove_peer(p, "send error")
 
-    # ---------- rotas ----------
+    # ---------- routes ----------
     def _route_loop(self):
         last = last_ping = 0.0
         while True:
@@ -241,7 +238,7 @@ class Node:
                 self.apply(self.router.new_pings())
 
     def apply(self, actions):
-        """Executa as ações (alvo, mensagem, excluir) devolvidas pelo Router."""
+        """Execute the (target, message, exclude) actions returned by the Router."""
         for target, msg, exclude in actions:
             if target == "*":
                 self.broadcast(msg, exclude)
@@ -256,20 +253,20 @@ class Node:
         try:
             peer.send(msg)
         except OSError:
-            self.remove_peer(peer, "erro ao enviar")
+            self.remove_peer(peer, "send error")
 
     def list_routes(self):
-        log(self.node_id, "tabela de rotas:")
-        for line in self.router.table() or ["    (vazia)"]:
+        log(self.node_id, "route table:")
+        for line in self.router.table() or ["    (empty)"]:
             print(line, flush=True)
 
-    # ---------- gestão de vizinhos ----------
+    # ---------- neighbor management ----------
     def _add_peer(self, sock, addr, target=None):
         peer = Peer(self, sock, addr, target)
         with self.lock:
             self.peers.append(peer)
         if target:
-            log(self.node_id, f"ligação aberta com {addr[0]}")
+            log(self.node_id, f"connected to {addr[0]}")
         peer.start()
         return peer
 
@@ -302,9 +299,9 @@ class Node:
             try:
                 p.send(msg)
             except OSError:
-                self.remove_peer(p, "erro ao enviar")
+                self.remove_peer(p, "send error")
 
-    # ---------- mensagens ----------
+    # ---------- incoming messages ----------
     def handle(self, peer, msg):
         t = msg.get("type")
         if peer.peer_id is None and t in NEIGHBOR_MSGS:
@@ -312,7 +309,7 @@ class Node:
         if t == "HELLO":
             first = peer.peer_id is None
             peer.peer_id = msg.get("from")
-            log(self.node_id, f"recebi HELLO de {peer.name()}")
+            log(self.node_id, f"HELLO from {peer.name()}")
             if first and not msg.get("reply"):
                 peer.send({"type": "HELLO", "from": self.node_id, "reply": True})
         elif t == "HEARTBEAT":
@@ -332,48 +329,48 @@ class Node:
         elif t == "REGISTER":
             peer.transient = True
             if not self.bootstrapper:
-                peer.send({"type": "ERROR", "error": f"{self.node_id} não é o bootstrapper"})
+                peer.send({"type": "ERROR", "error": f"{self.node_id} is not the bootstrapper"})
                 return
             reply = self.bootstrapper.register(msg.get("id"), peer.addr[0], msg.get("ips"))
             peer.send(reply)
             if reply["type"] == "NEIGHBORS":
                 nbs = ", ".join(n["id"] for n in reply["neighbors"]) or "-"
-                log(self.node_id, f"REGISTER de {msg.get('id')}@{peer.addr[0]} -> vizinhos: {nbs}")
+                log(self.node_id, f"REGISTER from {msg.get('id')}@{peer.addr[0]} -> neighbors: {nbs}")
                 if reply.get("warning"):
-                    log(self.node_id, f"aviso para {msg.get('id')}: {reply['warning']}")
+                    log(self.node_id, f"warning for {msg.get('id')}: {reply['warning']}")
             else:
-                log(self.node_id, f"REGISTER recusado de {peer.addr[0]}: {reply['error']}")
+                log(self.node_id, f"REGISTER refused from {peer.addr[0]}: {reply['error']}")
         elif t == "LEAVE":
             if peer.peer_id is None:
-                # ligação curta para o bootstrapper
+                # short connection to the bootstrapper
                 peer.transient = True
                 if self.bootstrapper and self.bootstrapper.unregister(msg.get("from")):
-                    log(self.node_id, f"LEAVE de {msg.get('from')}: removido do registo")
+                    log(self.node_id, f"LEAVE from {msg.get('from')}: unregistered")
             else:
-                self.remove_peer(peer, "saiu (LEAVE)")
+                self.remove_peer(peer, "left (LEAVE)")
         elif t == "ERROR":
-            log(self.node_id, f"erro de {peer.name()}: {msg.get('error')}")
+            log(self.node_id, f"error from {peer.name()}: {msg.get('error')}")
         else:
-            log(self.node_id, f"mensagem desconhecida de {peer.name()}: {msg}")
+            log(self.node_id, f"unknown message from {peer.name()}: {msg}")
 
     def list_peers(self):
         with self.lock:
             peers = [p for p in self.peers if not p.transient]
-        log(self.node_id, f"{len(peers)} vizinho(s) ligado(s):")
+        log(self.node_id, f"{len(peers)} neighbor(s) connected:")
         now = time.time()
         for p in peers:
             rtt = f"{p.rtt_ms:.1f} ms" if p.rtt_ms is not None else "?"
-            print(f"    {p.name():22} rtt={rtt:10} visto há {now - p.last_seen:.1f}s", flush=True)
+            print(f"    {p.name():22} rtt={rtt:10} seen {now - p.last_seen:.1f}s ago", flush=True)
         if self.expected:
             connected = {p.peer_id for p in peers}
             missing = [nid for nid in self.expected if nid not in connected]
             if missing:
-                print(f"    em falta: {', '.join(missing)}", flush=True)
+                print(f"    missing: {', '.join(missing)}", flush=True)
 
     def list_nodes(self):
         if not self.bootstrapper:
-            log(self.node_id, "só o bootstrapper conhece todos os nós")
+            log(self.node_id, "only the bootstrapper knows every node")
             return
-        log(self.node_id, f"nós em {self.bootstrapper.path}:")
+        log(self.node_id, f"nodes in {self.bootstrapper.path}:")
         for line in self.bootstrapper.summary():
             print(line, flush=True)

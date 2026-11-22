@@ -1,35 +1,36 @@
 #!/bin/bash
-# Uso:
-#   run_node.sh --id O1 --bootstrap IP ...   nó em foreground (manual)
-#   run_node.sh all [CONFIG] [SESSAO]        (no WSL) arranca todos os nós da config que existem
-#                                            na sessão CORE; CONFIG = nome em config/ ou caminho
-#   run_node.sh auto                         (dentro de um nó) arranca o nó em background
+# Usage:
+#   run_node.sh --id O1 --bootstrap IP ...   run one node in the foreground (manual)
+#   run_node.sh all [CONFIG] [SESSION] [--metric hops|delay]
+#                                            (from WSL) start every config node found in the
+#                                            CORE session; CONFIG = name in config/ or a path
+#   run_node.sh auto                         (inside a node) start this node in the background
+#   run_node.sh kill [clean]                 (inside a node) kill this node
+#   run_node.sh id                           (inside a node) print this node's id
+#   In a node console, type 'commands' to list the commands.
 #
-# O id de cada nó e o seu papel (bootstrapper, serve, play) vêm da config: um nó é o
-# da config que tem um dos seus IPs (ver topo.py). A config ativa é a dada ao 'all'
-# (guardada em /tmp/ott_config), ou $OTT_CONFIG, ou a da topologia underlay.
-#   run_node.sh kill [clean]                 (dentro de um nó) mata o nó
-#   run_node.sh id                           (dentro de um nó) imprime o id deste nó
-#   Na consola de um nó: escreve 'commands' para ver a lista.
+# Each node's id and role (bootstrapper, serve, play) come from the config: a CORE node is
+# the config node that owns one of its IPs (see topo.py). The active config is the one given
+# to 'all' (saved in /tmp/ott_config), else $OTT_CONFIG, else the underlay topology's.
 #
-# TABELA DE COMANDOS (fonte única: 'commands' e o deploy.sh leem estas linhas)
-# formato:  #@ nome|uso|descrição|tipo
-# tipos: node = enviado ao processo do nó pelo FIFO | local = tratado neste script | func = função do bashrc (sem link)
-#@ routes|routes|tabela de rotas (origem, métrica, destinos, estado)|node
-#@ peers|peers|vizinhos ligados, RTT e vizinhos em falta|node
-#@ nodes|nodes|nós registados (só no bootstrapper)|node
-#@ hello|hello|envia HELLO a todos os vizinhos|node
-#@ play|play SERVIDOR/FLUXO|ativa um fluxo (ex: play S16/F1)|node
-#@ stop|stop SERVIDOR/FLUXO|desativa um fluxo (ex: stop S16/F1)|node
-#@ probe|probe FLUXO|só no servidor: envia um PING agora (ex: probe F1)|node
-#@ start|start|arranca este nó em background|local
-#@ kill|kill [clean]|mata este nó (clean = saída limpa com LEAVE)|func
-#@ cls|cls|limpa a consola e o histórico de ecrã|local
-#@ commands|commands|lista os comandos disponíveis|local
+# COMMAND TABLE (single source: 'commands' and deploy.sh read these lines)
+# format:  #@ name|usage|description|kind
+# kinds: node = sent to the node process through its FIFO | local = handled here | func = bashrc function (no link)
+#@ routes|routes|route table (origin, metric, destinations, state)|node
+#@ peers|peers|connected neighbors, RTT and missing neighbors|node
+#@ nodes|nodes|registered nodes (bootstrapper only)|node
+#@ hello|hello|send HELLO to every neighbor|node
+#@ play|play SERVER/FLOW|activate a flow (e.g. play S16/F1)|node
+#@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S16/F1)|node
+#@ probe|probe FLOW|server only: send a PING now (e.g. probe F1)|node
+#@ start|start|start this node in the background|local
+#@ kill|kill [clean]|kill this node (clean = leave cleanly with LEAVE)|func
+#@ cls|cls|clear the console and its scrollback|local
+#@ commands|commands|list the available commands|local
 
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
-# nome (cenario1) ou caminho de uma config -> caminho absoluto
+# config name (cenario1) or path -> absolute path
 resolve_cfg() {
   case "$1" in
     */*|*.json) readlink -f "$1" ;;
@@ -48,8 +49,8 @@ node_id() {
   python3 -B "$DIR/topo.py" "$CFG" id 2>/dev/null
 }
 
-# Routers do CORE onde o arranque do Quagga falhou (zebra a correr, ospfd não):
-# reinicia o encaminhamento nesses routers, como o CORE o arranca.
+# CORE routers whose Quagga startup failed (zebra running, ospfd not):
+# restart their routing the same way CORE starts it.
 fix_routing() {
   local s n conf fixed=()
   for s in "$SESS"/*; do
@@ -62,15 +63,15 @@ fix_routing() {
     fixed+=("$n")
   done
   if [ ${#fixed[@]} -gt 0 ]; then
-    echo "OSPF não estava a correr em: ${fixed[*]} (reiniciado)"
+    echo "OSPF was not running on: ${fixed[*]} (restarted)"
   fi
 }
 
-# Espera (até 90 s) que cada nó da config chegue ao bootstrapper por IP;
-# no fim lista os que não chegam (problema de encaminhamento no underlay).
+# Wait (up to 90 s) until every config node reaches the bootstrapper over IP,
+# then list the ones that still cannot (an underlay routing problem).
 wait_routes() {
   local boot_ip=$1 s tmp pending=("${@:2}") still deadline=$((SECONDS + 90))
-  echo "à espera que todos os nós cheguem ao bootstrapper ($boot_ip) ..."
+  echo "waiting for every node to reach the bootstrapper ($boot_ip) ..."
   while [ ${#pending[@]} -gt 0 ] && [ $SECONDS -lt $deadline ]; do
     tmp=$(mktemp -d)
     for s in "${pending[@]}"; do
@@ -83,25 +84,25 @@ wait_routes() {
     [ ${#pending[@]} -gt 0 ] && sleep 3
   done
   if [ ${#pending[@]} -eq 0 ]; then
-    echo "encaminhamento OK: todos os nós chegam ao bootstrapper"
+    echo "routing OK: every node reaches the bootstrapper"
   else
-    echo "AVISO: sem caminho até ao bootstrapper (vão continuar a tentar):"
+    echo "WARNING: no path to the bootstrapper (they will keep retrying):"
     for s in "${pending[@]}"; do echo "    ${ID_OF[$s]} ($(basename "$s"))"; done
   fi
 }
 
-# --- comandos escritos na consola de um nó (links para este script) ---
+# --- commands typed in a node console (symlinks to this script) ---
 NAME="$(basename "$0")"
 if [ "$NAME" != run_node.sh ]; then
   KIND=$(grep -m1 "^#@ $NAME|" "$DIR/run_node.sh" | cut -d'|' -f4)
   case "$KIND" in
   node)
     ID=$(node_id); FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
-    [ -p "$FIFO" ] || { echo "o nó $ID não está a correr (falta $FIFO)"; exit 1; }
+    [ -p "$FIFO" ] || { echo "node $ID is not running (no $FIFO)"; exit 1; }
     START=$(stat -c %s "$LOG")
     echo "$NAME $*" > "$FIFO"
     sleep 0.7
-    # se o tail em direto já está a mostrar o log, não repetir a resposta
+    # if the live tail is already showing the log, don't print the answer twice
     [ -n "${OTT_TAIL:-}" ] || tail -c +$((START + 1)) "$LOG"
     exit 0
     ;;
@@ -110,7 +111,7 @@ if [ "$NAME" != run_node.sh ]; then
       start) exec "$DIR/run_node.sh" auto ;;
       cls) printf '\033[H\033[2J\033[3J' ;;
       commands)
-        echo "Comandos disponíveis em $(node_id):"
+        echo "Commands available on $(node_id):"
         grep '^#@ ' "$DIR/run_node.sh" | sed 's/^#@ //' | while IFS='|' read -r name usage desc kind; do
           printf "  %-26s %s\n" "$usage" "$desc"
         done
@@ -119,7 +120,7 @@ if [ "$NAME" != run_node.sh ]; then
     exit 0
     ;;
   *)
-    echo "$NAME: comando desconhecido (usa 'commands')"
+    echo "$NAME: unknown command (try 'commands')"
     exit 1
     ;;
   esac
@@ -131,47 +132,58 @@ id)
   ;;
 kill)
   ID=$(node_id)
-  [ -n "$ID" ] || { echo "este nó não está em $CFG"; exit 1; }
+  [ -n "$ID" ] || { echo "this node is not in $CFG"; exit 1; }
   if [ "${2:-}" = clean ]; then
     if [ -p /tmp/ott_$ID.in ] && pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
       echo quit > /tmp/ott_$ID.in
-      echo "$ID: saída limpa (LEAVE enviado)"
+      echo "$ID: clean exit (LEAVE sent)"
     else
-      echo "$ID: não estava a correr"
+      echo "$ID: was not running"
     fi
   else
-    pkill -f "ott.py --id $ID( |\$)" && echo "$ID: morto (como um crash)" || echo "$ID: não estava a correr"
+    pkill -f "ott.py --id $ID( |\$)" && echo "$ID: killed (like a crash)" || echo "$ID: was not running"
   fi
   ;;
 auto)
   ID=$(node_id)
-  [ -n "$ID" ] || { echo "este nó não está em $CFG"; exit 1; }
+  [ -n "$ID" ] || { echo "this node is not in $CFG"; exit 1; }
   ARGS="$(python3 -B "$DIR/topo.py" "$CFG" args "$ID") ${EXTRA_ARGS:-}"
+  # metric chosen by the last 'all' (every node must use the same one)
+  METRIC=$(cat /tmp/ott_metric 2>/dev/null || echo hops)
+  [ "$METRIC" = hops ] || ARGS="$ARGS --metric $METRIC"
   FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
   if pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
-    echo "$ID já está a correr (usa 'kill' primeiro)"
+    echo "$ID is already running (use 'kill' first)"
     exit 1
   fi
   rm -f "$FIFO"; mkfifo "$FIFO"
   echo "$DIR/run_node.sh --id $ID $ARGS" > /tmp/ott_$ID.cmd
   setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >>$LOG 2>&1" >/dev/null 2>&1 </dev/null &
-  echo "$ID arrancou"
+  echo "$ID started"
   ;;
 all)
-  # argumentos por qualquer ordem: uma pasta é a sessão CORE, o resto é a config
-  SESS=
-  for a in "${@:2}"; do
-    if [ -d "$a" ]; then SESS=$a; else CFG=$(resolve_cfg "$a"); fi
+  # arguments in any order: --metric hops|delay, a directory is the CORE session,
+  # anything else is the config
+  SESS=; METRIC=hops
+  set -- "${@:2}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --metric) METRIC=${2:-}; shift 2 || shift ;;
+      *) if [ -d "$1" ]; then SESS=$1; else CFG=$(resolve_cfg "$1"); fi; shift ;;
+    esac
   done
+  case "$METRIC" in hops|delay) ;; *) echo "--metric must be hops or delay"; exit 1 ;; esac
   SESS=${SESS:-$(ls -d /tmp/pycore.* 2>/dev/null | head -1)}
-  [ -f "$CFG" ] || { echo "config não encontrada: $CFG"; exit 1; }
-  [ -d "$SESS" ] || { echo "sessão CORE não encontrada (/tmp/pycore.*)"; exit 1; }
+  [ -f "$CFG" ] || { echo "config not found: $CFG"; exit 1; }
+  [ -d "$SESS" ] || { echo "CORE session not found (/tmp/pycore.*)"; exit 1; }
   echo "config: $CFG"
-  echo "sessão CORE: $SESS"
+  echo "CORE session: $SESS"
+  echo "metric: $METRIC"
   pkill -f ott.py; sleep 1; rm -f /tmp/ott_* /tmp/all.out
   echo "$CFG" > /tmp/ott_config
+  echo "$METRIC" > /tmp/ott_metric
 
-  # cada nó da sessão descobre o seu id; os que não estão na config ficam de fora
+  # each session node works out its id; nodes not in the config are skipped
   BOOT_ID=$(python3 -B "$DIR/topo.py" "$CFG" boot)
   BOOT_SOCK=; OTHERS=(); N=0; declare -A ID_OF
   for s in "$SESS"/*; do
@@ -181,23 +193,23 @@ all)
     N=$((N + 1)); ID_OF[$s]=$id
     if [ "$id" = "$BOOT_ID" ]; then BOOT_SOCK=$s; else OTHERS+=("$s"); fi
   done
-  [ -n "$BOOT_SOCK" ] || { echo "o bootstrapper $BOOT_ID não está nesta sessão (config errada?)"; exit 1; }
+  [ -n "$BOOT_SOCK" ] || { echo "bootstrapper $BOOT_ID is not in this session (wrong config?)"; exit 1; }
 
-  # o overlay assenta no encaminhamento IP do underlay: confirmar que funciona
+  # the overlay runs on top of the underlay's IP routing: make sure it works
   fix_routing
   wait_routes "$(python3 -B "$DIR/topo.py" "$CFG" ip "$BOOT_ID")" "${OTHERS[@]}"
 
   run() {
-    echo "a lançar $(basename "$1") ..."
+    echo "starting $(basename "$1") ..."
     vcmd -c "$1" -- bash -c "$DIR/run_node.sh auto; exec sleep infinity" >>/tmp/all.out 2>&1 </dev/null &
     sleep 0.3
   }
   run "$BOOT_SOCK"; sleep 2
   for s in "${OTHERS[@]}"; do run "$s"; done
   sleep 5
-  echo "--- resposta dos nós ---"
+  echo "--- node output ---"
   cat /tmp/all.out
-  echo "--- $(ls /tmp/ott_*.log 2>/dev/null | wc -l) logs, $(pgrep -fc ott.py) processos (esperado: $N e $N) ---"
+  echo "--- $(ls /tmp/ott_*.log 2>/dev/null | wc -l) logs, $(pgrep -fc ott.py) processes (expected: $N and $N) ---"
   ;;
 *)
   exec python3 -B "$DIR/ott.py" "$@"
