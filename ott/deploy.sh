@@ -63,9 +63,9 @@ if [ -n "$PS1" ] && [ -x /opt/ott/run_node.sh ] && OTT_ID=$(/opt/ott/run_node.sh
       history -s "$(cat /tmp/ott_$OTT_ID.cmd)"
       echo "== startup (registration, neighbors) =="
       grep -E "starting|listening|registered|neighbors|connecting to|waiting for|warning" "/tmp/ott_$OTT_ID.log" | head -n 12
-      echo "== live log (type 'commands' to list the commands) =="
+      echo "== live log (PING/VIDEO lines hidden: 'logs on' shows them; 'commands' lists the commands) =="
     fi
-    tail -n 0 -F "/tmp/ott_$OTT_ID.log" 2>/dev/null &
+    tail -n 0 -F "/tmp/ott_$OTT_ID.log" 2>/dev/null | /opt/ott/run_node.sh logfilter &
     trap 'builtin kill $(jobs -p) 2>/dev/null' EXIT
   fi
 fi

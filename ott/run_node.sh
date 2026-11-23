@@ -24,6 +24,7 @@
 #@ play|play SERVER/FLOW|activate a flow (e.g. play S16/F1)|node
 #@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S16/F1)|node
 #@ probe|probe FLOW|server only: send a PING now (e.g. probe F1)|node
+#@ logs|logs [on|off]|show the PING and VIDEO statistics lines in the consoles (off after 'all')|local
 #@ watch|watch SERVER/FLOW|play a flow in a window (e.g. watch S16/F1; add --headless without a display)|local
 #@ start|start|start this node in the background|local
 #@ kill|kill [clean]|kill this node (clean = leave cleanly with LEAVE)|func
@@ -31,6 +32,7 @@
 #@ commands|commands|list the available commands|local
 
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+LOGS_ON=/tmp/ott_logs_on      # 'logs on': consoles show PING/VIDEO lines ('all' clears /tmp/ott_*)
 
 # config name (cenario1) or path -> absolute path
 resolve_cfg() {
@@ -105,7 +107,11 @@ if [ "$NAME" != run_node.sh ]; then
     echo "$NAME $*" > "$FIFO"
     sleep 0.7
     # if the live tail is already showing the log, don't print the answer twice
-    [ -n "${OTT_TAIL:-}" ] || tail -c +$((START + 1)) "$LOG"
+    if [ -z "${OTT_TAIL:-}" ]; then
+      tail -c +$((START + 1)) "$LOG"
+    elif [ "$NAME" = probe ] && [ ! -e "$LOGS_ON" ]; then
+      tail -c +$((START + 1)) "$LOG" | grep "] PING "   # the console hides PING lines: show the answer
+    fi
     exit 0
     ;;
   local)
@@ -116,6 +122,16 @@ if [ "$NAME" != run_node.sh ]; then
         [ -n "$ID" ] || { echo "this node is not in $CFG"; exit 1; }
         PORT=$(python3 -B "$DIR/topo.py" "$CFG" port "$ID")
         exec python3 -B "$DIR/player.py" "$@" --port $((PORT + 2))
+        ;;
+      logs)
+        case "${1:-}" in
+          on) touch "$LOGS_ON" ;;
+          off) rm -f "$LOGS_ON" ;;
+          "") ;;
+          *) echo "usage: logs [on|off]"; exit 1 ;;
+        esac
+        if [ -e "$LOGS_ON" ]; then s=on; else s=off; fi
+        echo "PING and VIDEO lines: $s in every console (always kept in /tmp/ott_<ID>.log)"
         ;;
       cls) printf '\033[H\033[2J\033[3J' ;;
       commands)
@@ -137,6 +153,17 @@ fi
 case "${1:-}" in
 id)
   node_id
+  ;;
+logfilter)
+  # the console's live log (bashrc): hides the periodic PING and VIDEO lines unless 'logs on'
+  while IFS= read -r line; do
+    if [ ! -e "$LOGS_ON" ]; then
+      case "$line" in
+        *"] PING "*" sent to "*|*"] PING "*" ARRIVED: "*|*"] PING "*" via "*|*"] VIDEO "*" fps), "*) continue ;;
+      esac
+    fi
+    printf '%s\n' "$line"
+  done
   ;;
 kill)
   ID=$(node_id)

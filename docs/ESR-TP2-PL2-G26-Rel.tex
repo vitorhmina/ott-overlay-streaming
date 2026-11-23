@@ -103,8 +103,9 @@ Fig.~\ref{fig:topo}, construída a partir da figura do enunciado: dez
 \emph{routers} (n1--n10) com OSPF, dois servidores (n16 e n26) e quinze
 clientes (n17--n31). O \emph{overlay} correspondente tem 26 nós: os servidores
 S16 e S26, os nós intermédios O1--O10 e os clientes C17--C31, ligados aos
-nós intermédios O1, O2, O5, O7, O9 e O10. A ligação de S26 está limitada a
-2~Mbit/s; as restantes têm 1~ms de atraso. Foi também usado o cenário~1
+nós intermédios O1, O2, O5, O7, O9 e O10. As ligações entre \emph{routers}
+têm 5 a 40~ms de atraso; as ligações dos dois servidores estão limitadas a
+2~Mbit/s e a ligação n8--n10 (O8--O10) a 1~Mbit/s. Foi também usado o cenário~1
 (um servidor, um nó intermédio e dois clientes).
 
 \begin{figure}[t]
@@ -349,24 +350,28 @@ Intervalo de \emph{heartbeat} & 2~s & Intervalo de anúncio & 5~s \\
 Vizinho morto após & 6~s & Expiração de candidato & 15~s \\
 Nova tentativa de ligação & 3~s & Intervalo de PING & 20~s \\
 Cadência do vídeo & 20~img/s & Tamanho máximo do pacote & 1400~B \\
-Débito por fluxo & 0,8--0,9~Mbit/s & TTL inicial & 32 \\
+Débito por fluxo & 0,25--0,28~Mbit/s & TTL inicial & 32 \\
 Portas (TCP, UDP, local) & 5000--5002 & Histerese & 80\% $-$ 1~ms \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Vídeos.} Os quatro vídeos de teste (A--D, 320$\times$180, 60
+\paragraph{Vídeos.} Os quatro vídeos de teste (A--D, 256$\times$144, 60
 imagens) foram gerados por um \emph{script} próprio, cada um com uma cor, o
 seu nome e um contador de imagens, para se distinguir os fluxos e verificar
-visualmente a chegada contínua de imagens. A qualidade JPEG foi escolhida para
-que os dois fluxos de S26 caibam na ligação de 2~Mbit/s. O leitor aceita
+visualmente a chegada contínua de imagens. Cada imagem tem cerca de 1,6~KB (dois pacotes),
+para que os dois fluxos de S16 caibam na ligação de 1~Mbit/s entre O10 e O8:
+com 0,9~Mbit/s por fluxo, essa ligação saturava, quase todas as imagens perdiam
+um pacote e nenhuma era reconstruída. Pela mesma razão, o servidor espaça os
+pacotes de cada imagem ao longo de meio intervalo entre imagens, em vez de os
+enviar em rajada. O leitor aceita
 também o formato \cmd{movie.Mjpeg} do código de apoio.
 
 \paragraph{Execução no CORE.} Três \emph{scripts} automatizam a execução:
 \cmd{setup.sh} instala as dependências; \cmd{deploy.sh} verifica o código,
 copia-o para \cmd{/opt/ott} e instala os comandos de consola (\cmd{routes},
 \cmd{peers}, \cmd{play}, \cmd{watch}, \cmd{video}, \cmd{probe},
-\cmd{kill}, \cmd{start}); e \cmd{run\_node.sh all} arranca todos os nós da
+\cmd{kill}, \cmd{start}, \cmd{logs}); e \cmd{run\_node.sh all} arranca todos os nós da
 sessão. Cada nó do CORE descobre qual é o seu nó do \emph{overlay} procurando
 um dos seus IPs no ficheiro de configuração, que também define o papel de
 cada nó; assim, a mesma ferramenta serve qualquer topologia. Antes de arrancar

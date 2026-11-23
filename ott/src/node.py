@@ -431,7 +431,11 @@ class Node:
                           + (f", serving {served}" if served else ""))
 
     def _stream(self, flow):
-        """Server: play the file in a loop, sending each frame to the route's destinations."""
+        """Server: play the file in a loop, sending each frame to the route's destinations.
+
+        A frame's packets are spread over half the frame interval instead of sent in one
+        burst, so rate-limited links (1-2 Mbit/s in the underlay) queue rather than drop them.
+        """
         frames, name = self.videos[flow], f"{self.node_id}/{flow}"
         while True:
             now = time.time()
@@ -439,8 +443,12 @@ class Node:
             dests = self.router.destinations(self.node_id, flow)
             if dests:
                 pkts = list(video.packets(name, tick % 2**32, frames[tick % len(frames)], now))
-                for d in sorted(dests):
-                    self._send_data(d, pkts)
+                gap = 0.5 / video.FPS / len(pkts)
+                for i, pkt in enumerate(pkts):
+                    for d in sorted(dests):
+                        self._send_data(d, [pkt])
+                    if i < len(pkts) - 1:
+                        time.sleep(gap)
                 self._count(name, "fwd", len(pkts) * len(dests))
             time.sleep(max(0.0, (tick + 1) / video.FPS - time.time()))
 
@@ -472,14 +480,18 @@ class Node:
                     self._send_data(d, [fwd])
                 self._count(name, "fwd", len(dests))
             if self.router.playing(server, flow):
+                self._flow_stats(name)["packets"] += 1
                 jpeg = self.rebuild.setdefault(name, video.Reassembler()).add(
                     frame_no, part, parts, payload)
                 if jpeg is not None:
                     self._got_frame(name, frame_no, ts, jpeg)
 
+    def _flow_stats(self, name):
+        return self.stats.setdefault(name, {"frames": 0, "lost": 0, "delay": 0.0, "packets": 0,
+                                            "last": None, "live": False, "since": 0.0})
+
     def _got_frame(self, name, frame_no, ts, jpeg):
-        st = self.stats.setdefault(name, {"frames": 0, "lost": 0, "delay": 0.0,
-                                          "last": None, "live": False, "since": 0.0})
+        st = self._flow_stats(name)
         if not st["frames"]:
             st["since"] = time.time()             # first frame of this report
         if st["last"] is not None and 0 < frame_no - st["last"] < 1000:
@@ -519,10 +531,14 @@ class Node:
                 log(self.node_id, f"VIDEO {name}: {st['frames']} frames ({fps:.1f} fps), "
                                   f"{st['lost']} lost, delay {st['delay'] / st['frames']:.1f} ms")
                 st["live"] = True
+            elif st["packets"]:
+                log(self.node_id, f"VIDEO {name}: {st['packets']} packets but no complete frame "
+                                  f"in {span:.0f}s (packets lost on the way: a link too slow?)")
+                st["live"] = True
             elif st["live"]:
                 log(self.node_id, f"VIDEO {name}: no frames for {span:.0f}s")
                 st["live"] = False
-            st["frames"], st["lost"], st["delay"] = 0, 0, 0.0
+            st["frames"], st["lost"], st["delay"], st["packets"] = 0, 0, 0.0, 0
 
     # ---------- local viewers (player.py) ----------
     def _viewer_accept(self, srv):

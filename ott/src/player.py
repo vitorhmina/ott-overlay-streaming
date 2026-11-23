@@ -20,6 +20,7 @@ import time
 from messages import recv_exact, send_msg
 
 FRAME_LEN = struct.Struct("!I")
+SCALE = 2                         # window zoom (the test videos are small to fit 1 Mbit/s links)
 
 
 def frames(sock):
@@ -67,7 +68,7 @@ def window(sock, args, out):
 
     root = tk.Tk()
     root.title(f"OTT - {args.flow}")
-    label = tk.Label(root, text=f"waiting for {args.flow} ...", width=48, height=12)
+    label = tk.Label(root, text=f"waiting for {args.flow} ...", width=64, height=18)
     label.pack()
     status = tk.Label(root, anchor="w")
     status.pack(fill="x")
@@ -82,7 +83,8 @@ def window(sock, args, out):
                     return
                 if out:
                     out.write(jpeg)
-                img = ImageTk.PhotoImage(Image.open(io.BytesIO(jpeg)))
+                im = Image.open(io.BytesIO(jpeg))
+                img = ImageTk.PhotoImage(im.resize((im.width * SCALE, im.height * SCALE)))
                 label.config(image=img, width=img.width(), height=img.height())
                 label.image = img
                 count["n"] += 1
