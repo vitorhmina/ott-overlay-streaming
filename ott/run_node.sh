@@ -176,7 +176,13 @@ kill)
       echo "$ID: was not running"
     fi
   else
-    pkill -f "ott.py --id $ID( |\$)" && echo "$ID: killed (like a crash)" || echo "$ID: was not running"
+    # SIGKILL: a crash, and it also ends a process frozen with SIGSTOP (SIGTERM would wait)
+    if pkill -KILL -f "ott.py --id $ID( |\$)"; then
+      while pgrep -f "ott.py --id $ID( |\$)" >/dev/null; do sleep 0.1; done
+      echo "$ID: killed (like a crash)"
+    else
+      echo "$ID: was not running"
+    fi
   fi
   ;;
 auto)
@@ -188,6 +194,10 @@ auto)
   [ "$METRIC" = hops ] || ARGS="$ARGS --metric $METRIC"
   FIFO=/tmp/ott_$ID.in; LOG=/tmp/ott_$ID.log
   if pgrep -f "ott.py --id $ID( |\$)" >/dev/null; then
+    if ps -o stat= -p "$(pgrep -f "ott.py --id $ID( |\$)" | head -1)" | grep -q T; then
+      echo "$ID is running but frozen (SIGSTOP): 'pkill -CONT -f \"ott.py --id $ID\"' resumes it, 'kill' ends it"
+      exit 1
+    fi
     echo "$ID is already running (use 'kill' first)"
     exit 1
   fi
@@ -214,7 +224,7 @@ all)
   echo "config: $CFG"
   echo "CORE session: $SESS"
   echo "metric: $METRIC"
-  pkill -f ott.py; sleep 1; rm -f /tmp/ott_* /tmp/all.out
+  pkill -KILL -f ott.py; sleep 1; rm -f /tmp/ott_* /tmp/all.out
   echo "$CFG" > /tmp/ott_config
   echo "$METRIC" > /tmp/ott_metric
 

@@ -36,12 +36,12 @@ def frames(sock):
 
 
 def headless(sock, args, out):
-    count, start, last = 0, time.time(), time.time()
+    count, start, last = 0, time.monotonic(), time.monotonic()
     for jpeg in frames(sock):
         count += 1
         if out:
             out.write(jpeg)
-        now = time.time()
+        now = time.monotonic()
         if now - last >= 2:
             print(f"{args.flow}: {count} frames, {count / (now - start):.1f} fps", flush=True)
             last = now
@@ -72,7 +72,7 @@ def window(sock, args, out):
     label.pack()
     status = tk.Label(root, anchor="w")
     status.pack(fill="x")
-    count = {"n": 0, "t": time.time()}
+    count = {"n": 0, "t": time.monotonic()}
 
     def show():
         try:
@@ -93,7 +93,7 @@ def window(sock, args, out):
                     return
         except queue.Empty:
             pass
-        fps = count["n"] / max(time.time() - count["t"], 1e-6)
+        fps = count["n"] / max(time.monotonic() - count["t"], 1e-6)
         status.config(text=f"{args.flow}  |  {count['n']} frames  |  {fps:.1f} fps")
         root.after(20, show)
 

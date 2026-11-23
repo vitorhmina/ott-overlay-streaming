@@ -59,7 +59,7 @@ class Bootstrapper:
         if nid not in self.nodes:
             return {"type": "ERROR", "error": f"node {nid!r} is not in {self.path}"}
         with self.lock:
-            self.registered[nid] = (src_ip, time.time())
+            self.registered[nid] = (src_ip, time.monotonic())
         reply = {"type": "NEIGHBORS", "id": nid, "neighbors": self.neighbors_of(nid)}
         expected_ip = self.addr_of(nid)[0]
         mine = set(ips or [src_ip])
@@ -77,7 +77,7 @@ class Bootstrapper:
         with self.lock:
             reg = dict(self.registered)
         lines = []
-        now = time.time()
+        now = time.monotonic()
         for nid in self.nodes:
             ip, _ = self.addr_of(nid)
             nbs = ",".join(self.nodes[nid].get("neighbors", []))

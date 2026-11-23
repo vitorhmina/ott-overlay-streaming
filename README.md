@@ -288,7 +288,7 @@ ott/src/messages.py      wire format (length-prefixed JSON)
 ott/src/topo.py          reads the config for the launcher: node id from its IPs, ott.py arguments
 ott/config/              overlay configs: underlay topology, scenarios 1 and 2
 ott/media/               test videos (MJPEG)
-ott/tools/make_videos.py generates the test videos (needs Pillow)
+ott/tools/            make_videos.py: the test videos (needs Pillow); collect_results.py: summary of a CORE run from the logs
 ott/run_node.sh          node launcher (all | auto | manual) and console commands
 ott/setup.sh             one-time machine setup: packages and environment checks
 ott/deploy.sh            checks the code, copies it to /opt/ott, installs the commands

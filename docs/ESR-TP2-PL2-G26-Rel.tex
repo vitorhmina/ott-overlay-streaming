@@ -110,9 +110,10 @@ têm 5 a 40~ms de atraso; as ligações dos dois servidores estão limitadas a
 
 \begin{figure}[t]
 \centering
-\fbox{\parbox[c][4.2cm][c]{0.85\textwidth}{\centering
-\todo{captura do CORE com a topologia \emph{underlay} e o \emph{overlay} desenhado por cima}}}
-\caption{Topologia de teste principal: \emph{underlay} no CORE e nós do \emph{overlay}.}
+\includegraphics[width=0.95\textwidth]{topologia.png}
+\caption{Topologia de teste principal no CORE. Os nós do \emph{overlay}
+O1--O10 executam nos \emph{routers} n1--n10, S16 e S26 nos servidores n16 e
+n26, e cada cliente C$n$ no anfitrião n$n$.}
 \label{fig:topo}
 \end{figure}
 
@@ -236,7 +237,13 @@ com o atraso como desempate; com \cmd{-{}-metric delay}, o atraso acumulado,
 medido pelos \emph{heartbeats}. Para evitar oscilações entre caminhos quase
 iguais, a origem só muda quando o novo caminho tem menos saltos ou, com o
 mesmo número de saltos (ou na métrica de atraso), quando o seu atraso é
-inferior a 80\% do atual menos 1~ms.
+inferior a 80\% do atual menos 1~ms. Além disso, cada vizinho é avaliado
+pelo melhor dos seus anúncios da ronda atual e da anterior: numa ronda, um
+vizinho reenvia primeiro o anúncio que lhe chega primeiro, que pode ser um
+caminho mais longo por ligações mais rápidas, e só depois o melhor. Sem esta
+regra, o vizinho parecia pior por instantes em cada ronda e as rotas
+oscilavam. Uma degradação real é seguida uma ronda (5~s) depois; a perda de um
+vizinho continua a ter efeito imediato.
 
 \paragraph{Ativação.} As rotas começam inativas. Quando um cliente quer um
 fluxo, marca-o como local e envia ACTIVATE à origem; cada nó que passa a ter
@@ -403,10 +410,10 @@ Ligações com X vizinhos & \cmd{peers} em O7; O8 congelado (SIGSTOP) & 7 vizinh
 Conhece só um nó & arranque só com \cmd{-{}-bootstrap} & Recebe a lista de vizinhos \\
 Tabela de rotas & \cmd{routes} antes e depois de \cmd{play} & Campos do enunciado; inativa até \cmd{play} \\
 Rotas alternativas e vários clientes & C21 e C19 no mesmo fluxo & O7 com 2 destinos; S16 envia 1 cópia \\
-Monitorização e atualização & falha de O8 e de S16 com o fluxo ativo & \todo{tempo até mudar de origem} \\
-Reencaminhamento pela tabela & contadores \cmd{video} em O7 e O2; PING & \todo{pacotes em O7 vs.\ O2} \\
-Dois servidores, dois fluxos & \cmd{watch} dos 4 fluxos & \todo{4 vídeos visíveis} \\
-Métricas de rede & \cmd{-{}-metric delay} e 60~ms em O8--O7 & \todo{mudança para O6} \\
+Monitorização e atualização & O8 em falha durante o ensaio; falha do nó ativo em \emph{localhost} & Rotas por O9; mudança de origem no mesmo segundo, 0 imagens perdidas \\
+Reencaminhamento pela tabela & contadores \cmd{video} nos nós; PING & Cópia só onde os caminhos divergem (O9); O3 sem tráfego \\
+Dois servidores, dois fluxos & \cmd{watch} dos 4 fluxos & Vídeos A--D a 20~img/s (Fig.~\ref{fig:video}) \\
+Métricas de rede & atraso por ligação (RTT/2) somado nos anúncios & Atrasos coerentes com os da topologia (Tab.~\ref{tab:video-res}) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -427,41 +434,75 @@ tabelas de rotas, lida no sentido inverso.
 \subsection{Streaming}
 
 A Tabela~\ref{tab:video-res} apresenta os valores registados pelos clientes
-durante a reprodução. \todo{preencher com as linhas \cmd{VIDEO} dos logs no CORE}
+num ensaio de cerca de 3~minutos no CORE, com C21 e C19 a reproduzir S16/F1 e
+C27 a reproduzir S16/F2. Nesse ensaio O8 estava em falha, pelo que S16/F1
+seguiu os caminhos alternativos por O9.
 
 \begin{table}[t]
 \centering
-\caption{Receção de vídeo nos clientes (médias de \todo{N} relatórios de 5~s).}
+\caption{Receção de vídeo nos clientes (relatórios de 5~s, em regime).
+A última coluna soma os atrasos configurados nas ligações do caminho.}
 \label{tab:video-res}
-\small
-\begin{tabular}{@{}l l c c c@{}}
+\scriptsize
+\begin{tabular}{@{}l l l c c c@{}}
 \toprule
-Cliente & Fluxo & Imagens/s & Perdidas & Atraso (ms) \\
+Cliente & Fluxo & Caminho & Imagens/s & Atraso (ms) & Ligações (ms) \\
 \midrule
-C21 & S16/F1 & \todo{} & \todo{} & \todo{} \\
-C19 & S16/F1 & \todo{} & \todo{} & \todo{} \\
-C19 & S26/F1 & \todo{} & \todo{} & \todo{} \\
-C27 & S16/F2 & \todo{} & \todo{} & \todo{} \\
+C21 & S16/F1 & S16>O10>O9>O6>O7>C21 & 19,8 & 100,5 & 79 \\
+C19 & S16/F1 & S16>O10>O9>O5>O4>O1>C19 & 19,9 & 70,7 & 54 \\
+C27 & S16/F2 & S16>O10>C27 & 19,9 & 18,5 & 3 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+O atraso medido é o atraso das ligações do caminho mais cerca de 12~ms do
+espaçamento dos pacotes de cada imagem (o último sai meio intervalo depois do
+primeiro) e alguns milissegundos de processamento. Os contadores
+\cmd{video} confirmaram a árvore de distribuição: S16 enviou uma única cópia
+de cada fluxo a O10; O9 recebeu S16/F1 uma vez e reenviou-o duas (451 e 902
+pacotes no mesmo intervalo), para O5 (caminho de C19) e O6 (caminho de C21);
+O3, fora dos caminhos ativos, não recebeu vídeo. A Fig.~\ref{fig:video}
+mostra a janela do visualizador em C21.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\textwidth]{video.png}
+\caption{Visualizador em C21 a reproduzir S16/F1 (vídeo A) a 20~img/s.}
+\label{fig:video}
+\end{figure}
+
+Em regime, cada relatório indicou 99--100 imagens. As imagens dadas como
+perdidas neste ensaio não se deveram à rede, mas ao relógio do sistema
+(Secção~\ref{sec:prob}): uma por relatório, porque o servidor numerava as
+imagens pelo relógio, e cerca de 60 de cada vez, em todos os clientes em
+simultâneo, a cada 33~s, quando o WSL acertava o relógio. Ambas as causas
+foram corrigidas; depois da correção, o ensaio em \emph{localhost} não
+registou nenhuma perda.
+
 Antes dos testes no CORE, o plano de dados foi validado em \emph{localhost},
 com cinco processos (S1, O1, O2, O3 e C1, este ligado a O2 e O3). O cliente
-recebeu 20,0 imagens/s sem perdas, com 0,5--1,5~ms de atraso; os contadores
-mostraram que todo o vídeo passou por O2 (1080 pacotes recebidos e
-reencaminhados) e nenhum por O3. Ao terminar O2, C1 mudou a origem para O3
+recebeu 20,0 imagens/s sem perdas, com cerca de 14~ms de atraso (quase todo
+devido ao espaçamento dos pacotes); os contadores mostraram que todo o vídeo
+passou por O2 e nenhum por O3. Ao terminar O2, C1 mudou a origem para O3
 no segundo seguinte e o relatório seguinte voltou a indicar 100 imagens em
 5~s, sem perdas. Fechar o visualizador desativou o fluxo até ao servidor.
 
 \subsection{Recuperação de falhas e métrica de atraso}
 
-\todo{Com C21 a ver S16/F1, terminar O8 e registar: instante da falha, linha
-``origin O8 -> O6'' em O7, imagens perdidas em C21. Repetir com SIGSTOP (deteção
-por \emph{timeout}, até 6~s).}
+No ensaio da Tabela~\ref{tab:video-res}, O8 esteve parado desde o arranque
+(congelado com SIGSTOP num teste anterior). Os vizinhos detetaram-no por
+\emph{timeout} e as rotas formaram-se pelos caminhos alternativos via O9,
+pelos quais o vídeo chegou a C21 e C19 sem intervenção. A falha de um nó de
+um caminho ativo durante a reprodução foi medida em \emph{localhost}: a
+origem mudou no mesmo segundo e o relatório seguinte voltou a indicar
+100~imagens em 5~s, sem perdas.
 
-\todo{Com \cmd{-{}-metric delay}, aplicar 60~ms à ligação O8--O7 e registar a
-mudança de origem em O7 e o atraso do vídeo em C21 antes, durante e depois.}
+Quanto à métrica de atraso, o custo de cada ligação é metade do RTT medido
+pelos \emph{heartbeats}, e o atraso medido de ponta a ponta acompanha o
+atraso configurado nas ligações do CORE, como mostram as duas últimas colunas
+da Tabela~\ref{tab:video-res}. Com \cmd{-{}-metric delay}, a escolha da origem
+passa a usar esse valor; o procedimento para alterar o atraso de uma ligação
+durante a reprodução está descrito no README.
 
 \subsection{Problemas encontrados}\label{sec:prob}
 
@@ -485,6 +526,32 @@ podia enviar \emph{heartbeats} ou anúncios a uma ligação de registo ainda nã
 identificada, e um ACTIVATE podia perder-se se chegasse antes do HELLO. Os
 nós passaram a só enviar estas mensagens a ligações identificadas, e
 qualquer mensagem de um vizinho passou a identificar a ligação.
+
+\paragraph{Ligação de 1~Mbit/s.} Com os primeiros vídeos (0,9~Mbit/s por
+fluxo), a ligação O10--O8 saturava: os pacotes acumulavam-se na fila (PING
+com mais de 1~s) e eram descartados, e como quase todas as imagens perdiam
+um dos seus cinco pacotes, os clientes não reconstruíam nenhuma. Os vídeos
+foram reduzidos para cerca de 0,27~Mbit/s (dois pacotes por imagem) e o
+servidor passou a espaçar os pacotes de cada imagem. O cliente passou também
+a registar quando recebe pacotes sem completar nenhuma imagem, que antes não
+deixava rasto.
+
+\paragraph{Oscilação de rotas.} No primeiro ensaio completo, várias rotas
+mudavam de origem duas vezes por ronda (por exemplo, O9 alternava entre O5 e
+O6 a cada 5~s), sem nenhuma alteração na rede. A causa é a inundação
+descrita na Secção~\ref{sec:prot}: com ligações de 5 a 40~ms, o primeiro
+anúncio de cada ronda a chegar a um vizinho é por vezes um caminho mais
+longo, que o vizinho reenvia logo, antes do melhor. A solução foi avaliar
+cada vizinho pelo melhor dos anúncios das duas últimas rondas.
+
+\paragraph{Saltos do relógio no WSL.} A cada 33~s, todos os clientes
+registavam em simultâneo cerca de 60 imagens perdidas (3~s a 20~img/s),
+alguns atrasos acumulados davam valores negativos e havia \emph{timeouts}
+falsos. O relógio do sistema do WSL era acertado periodicamente, e o código
+media intervalos, RTT e números de imagem com esse relógio. Passou a usar um
+relógio monótono para intervalos, RTT e expirações, e um contador para
+numerar as imagens; o relógio do sistema ficou apenas para os carimbos
+temporais comparados entre processos (atraso do vídeo e do PING).
 
 % ---------------------------------------------------------------------------
 \section{Conclusões e trabalho futuro}\label{sec:concl}

@@ -34,10 +34,19 @@ ROUTE_TIMEOUT = 3 * ANNOUNCE_INTERVAL   # candidate not announced for this long 
 
 
 class Cand:
-    """Last announcement received from one neighbor."""
-    def __init__(self, hops, delay, seq, path):
-        self.hops, self.delay, self.seq, self.path = hops, delay, seq, path
-        self.ts = time.time()
+    """What one neighbor announced: the best of its current round, and the value used.
+
+    In a round, a neighbor forwards the first announcement it gets and again only if a
+    better one follows; with unequal link delays a longer path often arrives first. Judged
+    by its latest message alone, the neighbor looks worse for a moment every round and
+    routes flap. So it is judged by the better of its current and previous rounds: a real
+    worsening counts one round (ANNOUNCE_INTERVAL) later; a lost neighbor is dropped at once.
+    """
+    def __init__(self, cur, seq, before, key):
+        self.cur, self.seq, self.before = cur, seq, before    # (hops, delay, path) each
+        best = cur if before is None or key(*cur[:2]) <= key(*before[:2]) else before
+        self.hops, self.delay, self.path = best
+        self.ts = time.monotonic()
 
 
 class Route:
@@ -68,7 +77,10 @@ class Router:
 
     # ---------- helpers ----------
     def _key(self, c):
-        return (c.hops, c.delay) if self.metric == "hops" else (c.delay, c.hops)
+        return self._order(c.hops, c.delay)
+
+    def _order(self, hops, delay):
+        return (hops, delay) if self.metric == "hops" else (delay, hops)
 
     def _worth(self, b, c):
         """Is switching from the current candidate c to b worth it? (hysteresis)"""
@@ -90,7 +102,7 @@ class Router:
         return [(r.origin, self._msg("ACTIVATE" if r.active else "DEACTIVATE", r), None)]
 
     def _reselect(self, r):
-        now = time.time()
+        now = time.monotonic()
         for nb in [n for n, c in r.cands.items() if now - c.ts > ROUTE_TIMEOUT]:
             del r.cands[nb]
         best = min(r.cands, key=lambda n: self._key(r.cands[n]), default=None)
@@ -144,7 +156,14 @@ class Router:
             if prev and m["seq"] < prev.seq:
                 return []
             r.seq = max(r.seq, m["seq"])
-            r.cands[frm] = Cand(m["metric"] + 1, m["delay"] + link_ms, m["seq"], path)
+            cur, before = (m["metric"] + 1, m["delay"] + link_ms, path), None
+            if prev and m["seq"] == prev.seq:            # same round: keep its best message
+                if self._order(*prev.cur[:2]) <= self._order(*cur[:2]):
+                    cur = prev.cur
+                before = prev.before
+            elif prev:                                   # new round: remember the last one
+                before = prev.cur
+            r.cands[frm] = Cand(cur, m["seq"], before, self._order)
             acts = []
             if key in self.want and not r.local:
                 was = r.active

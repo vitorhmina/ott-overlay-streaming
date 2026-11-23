@@ -65,7 +65,7 @@ class Peer:
         self.target = target          # (ip, port) if this node opened the link
         self.peer_id = None
         self.transient = False        # short REGISTER/LEAVE connection, not a neighbor
-        self.last_seen = time.time()  # last message received
+        self.last_seen = time.monotonic()  # last message received
         self.rtt_ms = None            # measured with HEARTBEAT/HEARTBEAT_ACK
         self.data_port = None         # neighbor's UDP video port (sent in HELLO)
         self.lock = threading.Lock()
@@ -83,7 +83,7 @@ class Peer:
                 msg = recv_msg(self.sock)
                 if msg is None:
                     break
-                self.last_seen = time.time()
+                self.last_seen = time.monotonic()
                 self.node.handle(self, msg)
         except (ConnectionResetError, OSError, ValueError):
             pass
@@ -112,7 +112,7 @@ class Node:
         self.viewers = {}                 # "S/F" -> sockets of local viewers
         self.watch_only = set()           # (server, flow) activated by a viewer, not by 'play'
         self.counters = {}                # "S/F" -> {"rx": packets, "fwd": packets, "played": frames}
-        self.last_report = time.time()
+        self.last_report = time.monotonic()
 
     def add_video(self, flow, path):
         """Serve FLOW, streaming the MJPEG file at path."""
@@ -244,7 +244,7 @@ class Node:
     def _heartbeat_loop(self):
         while True:
             time.sleep(HEARTBEAT_INTERVAL)
-            now = time.time()
+            now = time.monotonic()            # never jumps, unlike the wall clock (WSL resyncs it)
             with self.lock:
                 peers = [p for p in self.peers if not p.transient]
             for p in peers:
@@ -264,7 +264,7 @@ class Node:
         while True:
             time.sleep(1.0)
             self.apply(self.router.tick())
-            now = time.time()
+            now = time.monotonic()
             if now - last >= ANNOUNCE_INTERVAL:
                 last = now
                 self.apply(self.router.announce_sources())
@@ -354,7 +354,7 @@ class Node:
         elif t == "HEARTBEAT":
             peer.send({"type": "HEARTBEAT_ACK", "from": self.node_id, "ts": msg["ts"]})
         elif t == "HEARTBEAT_ACK":
-            peer.rtt_ms = (time.time() - msg["ts"]) * 1000
+            peer.rtt_ms = (time.monotonic() - msg["ts"]) * 1000   # our own ts, echoed
         elif t == "ANNOUNCE":
             link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
             self.apply(self.router.on_announce(msg["from"], msg, link_ms))
@@ -396,7 +396,7 @@ class Node:
         with self.lock:
             peers = [p for p in self.peers if not p.transient]
         log(self.node_id, f"{len(peers)} neighbor(s) connected:")
-        now = time.time()
+        now = time.monotonic()
         for p in peers:
             rtt = f"{p.rtt_ms:.1f} ms" if p.rtt_ms is not None else "?"
             out(f"    {p.name():22} rtt={rtt:10} seen {now - p.last_seen:.1f}s ago")
@@ -437,12 +437,11 @@ class Node:
         burst, so rate-limited links (1-2 Mbit/s in the underlay) queue rather than drop them.
         """
         frames, name = self.videos[flow], f"{self.node_id}/{flow}"
+        n, start = 0, time.monotonic()            # frame counter: runs even with no viewers (live)
         while True:
-            now = time.time()
-            tick = int(now * video.FPS)           # live channel: the frame depends on the time
             dests = self.router.destinations(self.node_id, flow)
             if dests:
-                pkts = list(video.packets(name, tick % 2**32, frames[tick % len(frames)], now))
+                pkts = list(video.packets(name, n % 2**32, frames[n % len(frames)], time.time()))
                 gap = 0.5 / video.FPS / len(pkts)
                 for i, pkt in enumerate(pkts):
                     for d in sorted(dests):
@@ -450,7 +449,11 @@ class Node:
                     if i < len(pkts) - 1:
                         time.sleep(gap)
                 self._count(name, "fwd", len(pkts) * len(dests))
-            time.sleep(max(0.0, (tick + 1) / video.FPS - time.time()))
+            n += 1
+            wait = start + n / video.FPS - time.monotonic()
+            if wait < -1.0:                       # paused for a while: carry on, no catch-up burst
+                start, wait = time.monotonic() - n / video.FPS, 0.0
+            time.sleep(max(0.0, wait))
 
     def _send_data(self, dest, pkts):
         with self.lock:
@@ -493,7 +496,7 @@ class Node:
     def _got_frame(self, name, frame_no, ts, jpeg):
         st = self._flow_stats(name)
         if not st["frames"]:
-            st["since"] = time.time()             # first frame of this report
+            st["since"] = time.monotonic()        # first frame of this report
         if st["last"] is not None and 0 < frame_no - st["last"] < 1000:
             st["lost"] += frame_no - st["last"] - 1
         st["last"] = frame_no
