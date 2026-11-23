@@ -410,8 +410,8 @@ Ligações com X vizinhos & \cmd{peers} em O7; O8 congelado (SIGSTOP) & 7 vizinh
 Conhece só um nó & arranque só com \cmd{-{}-bootstrap} & Recebe a lista de vizinhos \\
 Tabela de rotas & \cmd{routes} antes e depois de \cmd{play} & Campos do enunciado; inativa até \cmd{play} \\
 Rotas alternativas e vários clientes & C21 e C19 no mesmo fluxo & O7 com 2 destinos; S16 envia 1 cópia \\
-Monitorização e atualização & O8 em falha durante o ensaio; falha do nó ativo em \emph{localhost} & Rotas por O9; mudança de origem no mesmo segundo, 0 imagens perdidas \\
-Reencaminhamento pela tabela & contadores \cmd{video} nos nós; PING & Cópia só onde os caminhos divergem (O9); O3 sem tráfego \\
+Monitorização e atualização & \cmd{kill} e \cmd{start} de O8 com o fluxo ativo & O7 muda para O6 no mesmo segundo (3 imagens perdidas) e volta a O8 \\
+Reencaminhamento pela tabela & contadores \cmd{video} nos nós; PING & Uma cópia por ligação; O7 duplica; O2 e O5 sem tráfego \\
 Dois servidores, dois fluxos & \cmd{watch} dos 4 fluxos & Vídeos A--D a 20~img/s (Fig.~\ref{fig:video}) \\
 Métricas de rede & atraso por ligação (RTT/2) somado nos anúncios & Atrasos coerentes com os da topologia (Tab.~\ref{tab:video-res}) \\
 \bottomrule
@@ -434,35 +434,36 @@ tabelas de rotas, lida no sentido inverso.
 \subsection{Streaming}
 
 A Tabela~\ref{tab:video-res} apresenta os valores registados pelos clientes
-num ensaio de cerca de 3~minutos no CORE, com C21 e C19 a reproduzir S16/F1 e
-C27 a reproduzir S16/F2. Nesse ensaio O8 estava em falha, pelo que S16/F1
-seguiu os caminhos alternativos por O9.
+num ensaio de cerca de 3,5~minutos no CORE, com C21 e C19 a reproduzir
+S16/F1 e C27 a reproduzir S16/F2.
 
 \begin{table}[t]
 \centering
-\caption{Receção de vídeo nos clientes (relatórios de 5~s, em regime).
-A última coluna soma os atrasos configurados nas ligações do caminho.}
+\caption{Receção de vídeo nos clientes. Cadência e perdas no total do ensaio
+(31 a 40 relatórios de 5~s por cliente); atraso típico dos relatórios. A
+última coluna soma os atrasos configurados nas ligações do caminho.}
 \label{tab:video-res}
 \scriptsize
-\begin{tabular}{@{}l l l c c c@{}}
+\begin{tabular}{@{}l l l c c c c@{}}
 \toprule
-Cliente & Fluxo & Caminho & Imagens/s & Atraso (ms) & Ligações (ms) \\
+Cliente & Fluxo & Caminho & Img/s & Perdas & Atraso (ms) & Ligações (ms) \\
 \midrule
-C21 & S16/F1 & S16>O10>O9>O6>O7>C21 & 19,8 & 100,5 & 79 \\
-C19 & S16/F1 & S16>O10>O9>O5>O4>O1>C19 & 19,9 & 70,7 & 54 \\
-C27 & S16/F2 & S16>O10>C27 & 19,9 & 18,5 & 3 \\
+C21 & S16/F1 & S16>O10>O8>O7>C21 & 19,5 & 2,9\% & 32,2 & 14 \\
+C19 & S16/F1 & S16>O10>O8>O7>O3>O1>C19 & 19,5 & 2,8\% & 47,7 & 29 \\
+C27 & S16/F2 & S16>O10>C27 & 19,8 & 1,3\% & 19,2 & 3 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-O atraso medido é o atraso das ligações do caminho mais cerca de 12~ms do
-espaçamento dos pacotes de cada imagem (o último sai meio intervalo depois do
-primeiro) e alguns milissegundos de processamento. Os contadores
-\cmd{video} confirmaram a árvore de distribuição: S16 enviou uma única cópia
-de cada fluxo a O10; O9 recebeu S16/F1 uma vez e reenviou-o duas (451 e 902
-pacotes no mesmo intervalo), para O5 (caminho de C19) e O6 (caminho de C21);
-O3, fora dos caminhos ativos, não recebeu vídeo. A Fig.~\ref{fig:video}
-mostra a janela do visualizador em C21.
+O atraso medido é o atraso das ligações do caminho mais cerca de 16 a 19~ms:
+o espaçamento dos pacotes de cada imagem (o último sai 12,5~ms depois do
+primeiro), o tempo de transmissão nas ligações com débito limitado e o
+processamento nos nós. Os contadores \cmd{video} confirmaram a árvore de
+distribuição: S16, O10, O8, O3 e O1 receberam e reenviaram S16/F1 a
+40~pacotes/s (20~imagens/s de dois pacotes), uma única cópia por ligação; O7,
+onde os caminhos de C21 e C19 divergem, recebeu 40 e reenviou 79~pacotes/s;
+O2 e O5, fora dos caminhos ativos, não receberam vídeo. A
+Fig.~\ref{fig:video} mostra a janela do visualizador em C21.
 
 \begin{figure}[t]
 \centering
@@ -471,13 +472,15 @@ mostra a janela do visualizador em C21.
 \label{fig:video}
 \end{figure}
 
-Em regime, cada relatório indicou 99--100 imagens. As imagens dadas como
-perdidas neste ensaio não se deveram à rede, mas ao relógio do sistema
-(Secção~\ref{sec:prob}): uma por relatório, porque o servidor numerava as
-imagens pelo relógio, e cerca de 60 de cada vez, em todos os clientes em
-simultâneo, a cada 33~s, quando o WSL acertava o relógio. Ambas as causas
-foram corrigidas; depois da correção, o ensaio em \emph{localhost} não
-registou nenhuma perda.
+Restam perdas de 1 a 3\% das imagens, que não chegaram a ser totalmente
+explicadas. Durante os cerca de 35~s em que O8 esteve em falha
+(Secção~\ref{sec:falhas}), C21 recebeu por O9, evitando a ligação de
+1~Mbit/s, e não registou nenhuma perda, o que aponta para o limitador de
+débito dessa ligação. Em \emph{localhost}, sem ligações limitadas, não houve
+perdas. De 33 em 33~s, alguns relatórios mostram picos de atraso (por exemplo
+90~ms em vez de 32~ms em C21): são acertos do relógio do sistema no WSL, que
+afetam a medição do atraso de ponta a ponta (Secção~\ref{sec:prob}), e não
+foram considerados na coluna de atraso.
 
 Antes dos testes no CORE, o plano de dados foi validado em \emph{localhost},
 com cinco processos (S1, O1, O2, O3 e C1, este ligado a O2 e O3). O cliente
@@ -487,15 +490,22 @@ passou por O2 e nenhum por O3. Ao terminar O2, C1 mudou a origem para O3
 no segundo seguinte e o relatório seguinte voltou a indicar 100 imagens em
 5~s, sem perdas. Fechar o visualizador desativou o fluxo até ao servidor.
 
-\subsection{Recuperação de falhas e métrica de atraso}
+\subsection{Recuperação de falhas e métrica de atraso}\label{sec:falhas}
 
-No ensaio da Tabela~\ref{tab:video-res}, O8 esteve parado desde o arranque
-(congelado com SIGSTOP num teste anterior). Os vizinhos detetaram-no por
-\emph{timeout} e as rotas formaram-se pelos caminhos alternativos via O9,
-pelos quais o vídeo chegou a C21 e C19 sem intervenção. A falha de um nó de
-um caminho ativo durante a reprodução foi medida em \emph{localhost}: a
-origem mudou no mesmo segundo e o relatório seguinte voltou a indicar
-100~imagens em 5~s, sem perdas.
+No mesmo ensaio, O8, no caminho ativo de C21 e C19, foi terminado com
+\cmd{kill} durante a reprodução:
+\begin{center}\footnotesize
+\cmd{03:33:13 O7 connection closed: O8@10.0.15.2}\\
+\cmd{03:33:13 O7 route S16/F1: origin O8 -> O6 (4 hops, 25.0 ms)}
+\end{center}
+O10, O6 e O7 detetaram a falha no mesmo segundo, pelo fecho das ligações
+TCP, e mudaram de origem de imediato; O7 enviou ACTIVATE a O6 e o vídeo
+passou a chegar por S16>O10>O9>O6>O7. O relatório de C21 que abrange a falha
+indicou 95~imagens e 3 perdidas, e os seguintes nenhuma perda. Depois de
+\cmd{start} em O8, este voltou a registar-se e, no anúncio seguinte, O7
+regressou à origem O8 (03:33:51), por ter menos saltos. Em
+\emph{localhost}, a mesma experiência deu a mudança de origem no mesmo
+segundo e nenhuma imagem perdida.
 
 Quanto à métrica de atraso, o custo de cada ligação é metade do RTT medido
 pelos \emph{heartbeats}, e o atraso medido de ponta a ponta acompanha o
@@ -542,7 +552,9 @@ O6 a cada 5~s), sem nenhuma alteração na rede. A causa é a inundação
 descrita na Secção~\ref{sec:prot}: com ligações de 5 a 40~ms, o primeiro
 anúncio de cada ronda a chegar a um vizinho é por vezes um caminho mais
 longo, que o vizinho reenvia logo, antes do melhor. A solução foi avaliar
-cada vizinho pelo melhor dos anúncios das duas últimas rondas.
+cada vizinho pelo melhor dos anúncios das duas últimas rondas. No ensaio
+seguinte, as mudanças passaram a ser raras e só entre caminhos com o mesmo
+número de saltos, em que o desempate é feito pelo atraso medido.
 
 \paragraph{Saltos do relógio no WSL.} A cada 33~s, todos os clientes
 registavam em simultâneo cerca de 60 imagens perdidas (3~s a 20~img/s),
@@ -551,7 +563,10 @@ falsos. O relógio do sistema do WSL era acertado periodicamente, e o código
 media intervalos, RTT e números de imagem com esse relógio. Passou a usar um
 relógio monótono para intervalos, RTT e expirações, e um contador para
 numerar as imagens; o relógio do sistema ficou apenas para os carimbos
-temporais comparados entre processos (atraso do vídeo e do PING).
+temporais comparados entre processos (atraso do vídeo e do PING). Com a
+correção, desapareceram as perdas em rajada e os \emph{timeouts} falsos; só a
+medição do atraso de ponta a ponta, que tem de comparar o relógio de
+processos diferentes, continua a mostrar picos nesses instantes.
 
 % ---------------------------------------------------------------------------
 \section{Conclusões e trabalho futuro}\label{sec:concl}
