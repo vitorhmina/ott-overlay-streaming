@@ -10,10 +10,10 @@ Usage:
     topo.py CONFIG port ID     node ID's TCP port
 
 Fields used (besides ip/port/neighbors, which bootstrap.py reads):
-    "bootstrapper": "S16"      node that reads the config (default: first node with "serve")
+    "bootstrapper": "S1"      node that reads the config (default: first node with "serve")
     "serve": {"F1": "a.mjpeg"} flows served by this node and their video (a list of flow
                                names announces them without video)
-    "play":  ["S16/F1"]        flows this client activates at startup
+    "play":  ["S1/F1"]        flows this client activates at startup
 """
 import json
 import socket

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Video viewer: asks the local overlay node for a flow and shows its frames.
 
-    python3 player.py S16/F1 [--port 5002] [--headless] [--frames N] [--save out.mjpeg]
+    python3 player.py S1/F1 [--port 5002] [--headless] [--frames N] [--save out.mjpeg]
 
 Connects to 127.0.0.1:PORT (the node's TCP port + 2) and sends WATCH; the node activates
 the flow (as 'play' does) and sends each rebuilt JPEG frame preceded by its length (4 bytes).
@@ -104,7 +104,7 @@ def window(sock, args, out):
 
 def main():
     ap = argparse.ArgumentParser(description="OTT video viewer")
-    ap.add_argument("flow", help="SERVER/FLOW, e.g. S16/F1")
+    ap.add_argument("flow", help="SERVER/FLOW, e.g. S1/F1")
     ap.add_argument("--port", type=int, default=5002, help="node's viewer port (TCP port + 2)")
     ap.add_argument("--headless", action="store_true", help="no window, print the frame rate")
     ap.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = never)")

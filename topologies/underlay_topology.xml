@@ -98,7 +98,7 @@
         <service name="IPForward" />
       </services>
     </device>
-    <device id="16" name="n16" icon="" canvas="0" type="host" class="" image="">
+    <device id="16" name="S1" icon="" canvas="0" type="host" class="" image="">
       <position x="960" y="280" />
       <services>
         <service name="DefaultRoute" />
@@ -158,7 +158,7 @@
         <service name="DefaultRoute" />
       </services>
     </device>
-    <device id="26" name="n26" icon="" canvas="0" type="host" class="" image="">
+    <device id="26" name="S2" icon="" canvas="0" type="host" class="" image="">
       <position x="230" y="610" />
       <services>
         <service name="DefaultRoute" />

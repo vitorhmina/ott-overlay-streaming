@@ -86,7 +86,7 @@ configuração:
 \begin{itemize}
 \item \textbf{Bootstrapper}: lê o ficheiro de configuração do \emph{overlay} e
   indica a cada nó que se regista os seus vizinhos. Nesta topologia é também
-  um dos servidores (S16).
+  um dos servidores (S1).
 \item \textbf{Servidor}: anuncia os seus fluxos e transmite o vídeo de cada um
   enquanto houver clientes interessados.
 \item \textbf{Nó intermédio}: reencaminha anúncios, ativações e dados.
@@ -100,9 +100,9 @@ pode, por exemplo, também reproduzir um fluxo.
 
 O cenário principal (cenário~3 do enunciado) usa a topologia da
 Fig.~\ref{fig:topo}, construída a partir da figura do enunciado: dez
-\emph{routers} (n1--n10) com OSPF, dois servidores (n16 e n26) e quinze
+\emph{routers} (n1--n10) com OSPF, dois servidores (S1 e S2) e quinze
 clientes (n17--n31). O \emph{overlay} correspondente tem 26 nós: os servidores
-S16 e S26, os nós intermédios O1--O10 e os clientes C17--C31, ligados aos
+S1 e S2, os nós intermédios O1--O10 e os clientes C17--C31, ligados aos
 nós intermédios O1, O2, O5, O7, O9 e O10. As ligações entre \emph{routers}
 têm 5 a 40~ms de atraso; as ligações dos dois servidores estão limitadas a
 2~Mbit/s e a ligação n8--n10 (O8--O10) a 1~Mbit/s. Foi também usado o cenário~1
@@ -112,8 +112,8 @@ têm 5 a 40~ms de atraso; as ligações dos dois servidores estão limitadas a
 \centering
 \includegraphics[width=0.95\textwidth]{topologia.png}
 \caption{Topologia de teste principal no CORE. Os nós do \emph{overlay}
-O1--O10 executam nos \emph{routers} n1--n10, S16 e S26 nos servidores n16 e
-n26, e cada cliente C$n$ no anfitrião n$n$.}
+O1--O10 executam nos \emph{routers} n1--n10, S1 e S2 nos servidores com
+o mesmo nome, e cada cliente C$n$ no anfitrião n$n$.}
 \label{fig:topo}
 \end{figure}
 
@@ -229,7 +229,7 @@ no enunciado: \emph{fluxo}, \emph{custo} (saltos e atraso acumulado),
 pediram o fluxo, e \cmd{(local)} se o próprio nó o reproduz) e \emph{estado}
 (ativa se houver destinos). Por exemplo, em O7:
 \begin{center}\footnotesize
-\cmd{S16/F1 origin=O8 metric=3 hops/12.3ms dests=C21,O3 state=active alternatives=O6}
+\cmd{S1/F1 origin=O8 metric=3 hops/12.3ms dests=C21,O3 state=active alternatives=O6}
 \end{center}
 
 \paragraph{Métricas.} A métrica é configurável: por omissão, número de saltos
@@ -264,7 +264,7 @@ DEACTIVATE à antiga. Uma rota inativa sem candidatos é apagada.
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}[>=Stealth,font=\scriptsize]
-\foreach \n/\x in {S16/0,O10/2.2,O8/4.4,O7/6.6,C21/8.8}{
+\foreach \n/\x in {S1/0,O10/2.2,O8/4.4,O7/6.6,C21/8.8}{
   \node[draw,minimum width=1cm] (\n) at (\x,0) {\n};
   \draw[gray] (\x,-0.3) -- (\x,-4.2);
 }
@@ -367,7 +367,7 @@ Portas (TCP, UDP, local) & 5000--5002 & Histerese & 80\% $-$ 1~ms \\
 imagens) foram gerados por um \emph{script} próprio, cada um com uma cor, o
 seu nome e um contador de imagens, para se distinguir os fluxos e verificar
 visualmente a chegada contínua de imagens. Cada imagem tem cerca de 1,6~KB (dois pacotes),
-para que os dois fluxos de S16 caibam na ligação de 1~Mbit/s entre O10 e O8:
+para que os dois fluxos de S1 caibam na ligação de 1~Mbit/s entre O10 e O8:
 com 0,9~Mbit/s por fluxo, essa ligação saturava, quase todas as imagens perdiam
 um pacote e nenhuma era reconstruída. Pela mesma razão, o servidor espaça os
 pacotes de cada imagem ao longo de meio intervalo entre imagens, em vez de os
@@ -409,7 +409,7 @@ Criação e remoção dinâmica & \cmd{kill}, \cmd{kill clean} e \cmd{start} em 
 Ligações com X vizinhos & \cmd{peers} em O7; O8 congelado (SIGSTOP) & 7 vizinhos com RTT; \emph{timeout} após 6~s \\
 Conhece só um nó & arranque só com \cmd{-{}-bootstrap} & Recebe a lista de vizinhos \\
 Tabela de rotas & \cmd{routes} antes e depois de \cmd{play} & Campos do enunciado; inativa até \cmd{play} \\
-Rotas alternativas e vários clientes & C21 e C19 no mesmo fluxo & O7 com 2 destinos; S16 envia 1 cópia \\
+Rotas alternativas e vários clientes & C21 e C19 no mesmo fluxo & O7 com 2 destinos; S1 envia 1 cópia \\
 Monitorização e atualização & \cmd{kill} e \cmd{start} de O8 com o fluxo ativo & O7 muda para O6 no mesmo segundo (3 imagens perdidas) e volta a O8 \\
 Reencaminhamento pela tabela & contadores \cmd{video} nos nós; PING & Uma cópia por ligação; O7 duplica; O2 e O5 sem tráfego \\
 Dois servidores, dois fluxos & \cmd{watch} dos 4 fluxos & Vídeos A--D a 20~img/s (Fig.~\ref{fig:video}) \\
@@ -420,11 +420,11 @@ Métricas de rede & atraso por ligação (RTT/2) somado nos anúncios & Atrasos 
 
 \subsection{Teste de percursos}
 
-Com os clientes C27 e C31 a pedir S16/F1, um PING de S16 chegou pelos
+Com os clientes C27 e C31 a pedir S1/F1, um PING de S1 chegou pelos
 caminhos esperados:
 \begin{center}\footnotesize
-\cmd{C27: S16>O10>C27 (2 hops, 4.9 ms summed, 5.5 ms measured)}\\
-\cmd{C31: S16>O10>O8>O7>C31 (4 hops, 17.6 ms summed, 18.9 ms measured)}
+\cmd{C27: S1>O10>C27 (2 hops, 4.9 ms summed, 5.5 ms measured)}\\
+\cmd{C31: S1>O10>O8>O7>C31 (4 hops, 17.6 ms summed, 18.9 ms measured)}
 \end{center}
 O atraso somado (metade do RTT de cada ligação) aproxima-se do medido de
 ponta a ponta; a diferença corresponde ao processamento e às filas nos nós.
@@ -435,7 +435,7 @@ tabelas de rotas, lida no sentido inverso.
 
 A Tabela~\ref{tab:video-res} apresenta os valores registados pelos clientes
 num ensaio de cerca de 3,5~minutos no CORE, com C21 e C19 a reproduzir
-S16/F1 e C27 a reproduzir S16/F2.
+S1/F1 e C27 a reproduzir S1/F2.
 
 \begin{table}[t]
 \centering
@@ -448,9 +448,9 @@ S16/F1 e C27 a reproduzir S16/F2.
 \toprule
 Cliente & Fluxo & Caminho & Img/s & Perdas & Atraso (ms) & Ligações (ms) \\
 \midrule
-C21 & S16/F1 & S16>O10>O8>O7>C21 & 19,5 & 2,9\% & 32,2 & 14 \\
-C19 & S16/F1 & S16>O10>O8>O7>O3>O1>C19 & 19,5 & 2,8\% & 47,7 & 29 \\
-C27 & S16/F2 & S16>O10>C27 & 19,8 & 1,3\% & 19,2 & 3 \\
+C21 & S1/F1 & S1>O10>O8>O7>C21 & 19,5 & 2,9\% & 32,2 & 14 \\
+C19 & S1/F1 & S1>O10>O8>O7>O3>O1>C19 & 19,5 & 2,8\% & 47,7 & 29 \\
+C27 & S1/F2 & S1>O10>C27 & 19,8 & 1,3\% & 19,2 & 3 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -459,7 +459,7 @@ O atraso medido é o atraso das ligações do caminho mais cerca de 16 a 19~ms:
 o espaçamento dos pacotes de cada imagem (o último sai 12,5~ms depois do
 primeiro), o tempo de transmissão nas ligações com débito limitado e o
 processamento nos nós. Os contadores \cmd{video} confirmaram a árvore de
-distribuição: S16, O10, O8, O3 e O1 receberam e reenviaram S16/F1 a
+distribuição: S1, O10, O8, O3 e O1 receberam e reenviaram S1/F1 a
 40~pacotes/s (20~imagens/s de dois pacotes), uma única cópia por ligação; O7,
 onde os caminhos de C21 e C19 divergem, recebeu 40 e reenviou 79~pacotes/s;
 O2 e O5, fora dos caminhos ativos, não receberam vídeo. A
@@ -468,7 +468,7 @@ Fig.~\ref{fig:video} mostra a janela do visualizador em C21.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.5\textwidth]{video.png}
-\caption{Visualizador em C21 a reproduzir S16/F1 (vídeo A) a 20~img/s.}
+\caption{Visualizador em C21 a reproduzir S1/F1 (vídeo A) a 20~img/s.}
 \label{fig:video}
 \end{figure}
 
@@ -496,11 +496,11 @@ No mesmo ensaio, O8, no caminho ativo de C21 e C19, foi terminado com
 \cmd{kill} durante a reprodução:
 \begin{center}\footnotesize
 \cmd{03:33:13 O7 connection closed: O8@10.0.15.2}\\
-\cmd{03:33:13 O7 route S16/F1: origin O8 -> O6 (4 hops, 25.0 ms)}
+\cmd{03:33:13 O7 route S1/F1: origin O8 -> O6 (4 hops, 25.0 ms)}
 \end{center}
 O10, O6 e O7 detetaram a falha no mesmo segundo, pelo fecho das ligações
 TCP, e mudaram de origem de imediato; O7 enviou ACTIVATE a O6 e o vídeo
-passou a chegar por S16>O10>O9>O6>O7. O relatório de C21 que abrange a falha
+passou a chegar por S1>O10>O9>O6>O7. O relatório de C21 que abrange a falha
 indicou 95~imagens e 3 perdidas, e os seguintes nenhuma perda. Depois de
 \cmd{start} em O8, este voltou a registar-se e, no anúncio seguinte, O7
 regressou à origem O8 (03:33:51), por ter menos saltos. Em

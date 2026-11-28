@@ -22,7 +22,7 @@ VIDEO = re.compile(r"VIDEO (\S+): (\d+) frames \(([\d.]+) fps\), (\d+) lost, del
 EVENTS = re.compile(r"origin \S+ -> |lost origin|expired|timeout|connection closed|left \(LEAVE\)"
                     r"|no frames for|no complete frame|registered with")
 COUNTER = re.compile(r"^\s+(\S+/\S+)\s+received=(\d+)\s+forwarded=(\d+)\s+frames played=(\d+)")
-RATE_NODES = ["S16", "O10", "O8", "O7", "O3", "O1", "O2", "O5", "O6", "O9"]
+RATE_NODES = ["S1", "O10", "O8", "O7", "O3", "O1", "O2", "O5", "O6", "O9"]
 
 
 def lines():

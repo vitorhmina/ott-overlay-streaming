@@ -21,11 +21,11 @@
 #@ nodes|nodes|registered nodes (bootstrapper only)|node
 #@ video|video|video packets received and forwarded per flow, frames played|node
 #@ hello|hello|send HELLO to every neighbor|node
-#@ play|play SERVER/FLOW|activate a flow (e.g. play S16/F1)|node
-#@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S16/F1)|node
+#@ play|play SERVER/FLOW|activate a flow (e.g. play S1/F1)|node
+#@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S1/F1)|node
 #@ probe|probe FLOW|server only: send a PING now (e.g. probe F1)|node
 #@ logs|logs [on|off]|show the PING and VIDEO statistics lines in the consoles (off after 'all')|local
-#@ watch|watch SERVER/FLOW|play a flow in a window (e.g. watch S16/F1; add --headless without a display)|local
+#@ watch|watch SERVER/FLOW|play a flow in a window (e.g. watch S1/F1; add --headless without a display)|local
 #@ start|start|start this node in the background|local
 #@ kill|kill [clean]|kill this node (clean = leave cleanly with LEAVE)|func
 #@ cls|cls|clear the console and its scrollback|local
