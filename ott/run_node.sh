@@ -7,15 +7,12 @@
 #   run_node.sh auto                         (inside a node) start this node in the background
 #   run_node.sh kill [clean]                 (inside a node) kill this node
 #   run_node.sh id                           (inside a node) print this node's id
-#   In a node console, type 'commands' to list the commands.
 #
-# Each node's id and role (bootstrapper, serve, play) come from the config: a CORE node is
-# the config node that owns one of its IPs (see topo.py). The active config is the one given
-# to 'all' (saved in /tmp/ott_config), else $OTT_CONFIG, else the underlay topology's.
+# A CORE node's id is the config node owning one of its IPs. Config: $OTT_CONFIG, else the
+# one given to 'all', else the underlay topology's.
 #
-# COMMAND TABLE (single source: 'commands' and deploy.sh read these lines)
-# format:  #@ name|usage|description|kind
-# kinds: node = sent to the node process through its FIFO | local = handled here | func = bashrc function (no link)
+# Console commands (read by 'commands' and deploy.sh): #@ name|usage|description|kind
+# kind: node = sent to the node's FIFO, local = handled here, func = bashrc function
 #@ routes|routes|route table (origin, metric, destinations, state)|node
 #@ peers|peers|connected neighbors, RTT and missing neighbors|node
 #@ nodes|nodes|registered nodes (bootstrapper only)|node

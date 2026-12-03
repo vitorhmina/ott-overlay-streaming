@@ -1,16 +1,7 @@
-"""Bootstrapper: knows the whole overlay from a JSON config file.
+"""Bootstrapper: reads the overlay from a JSON config and gives each node its neighbors.
 
-File format (see config/cenario1.json):
-{
-  "port": 5000,
-  "nodes": {
-    "S1": {"ip": "10.0.10.10", "neighbors": ["O1"]},
-    "O1": {"ip": "10.0.11.10", "neighbors": ["S1", "C1", "C2"]},
-    ...
-  }
-}
-Links are made symmetric: if A lists B, B also gets A.
-The "bootstrapper", "serve" and "play" fields are read by topo.py (node startup).
+Config: {"port": 5000, "nodes": {"S1": {"ip": "10.0.10.10", "neighbors": ["O1"]}, ...}}
+Links are made symmetric. The "bootstrapper", "serve" and "play" fields are read by topo.py.
 """
 import json
 import threading
@@ -49,13 +40,8 @@ class Bootstrapper:
         return result
 
     def register(self, nid, src_ip, ips=None):
-        """Return the reply to a REGISTER.
-
-        ips: every IP of the node (sent in REGISTER). A node with several interfaces
-        (e.g. a router) connects from the interface facing the bootstrapper, which need not
-        be the configured one. It is only a problem if the configured IP is not the node's
-        at all, because that is the IP its neighbors connect to.
-        """
+        """Reply to a REGISTER; warns if the configured IP is not one of the node's ips,
+        since that is the IP its neighbors connect to."""
         if nid not in self.nodes:
             return {"type": "ERROR", "error": f"node {nid!r} is not in {self.path}"}
         with self.lock:

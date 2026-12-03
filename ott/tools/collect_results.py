@@ -4,10 +4,8 @@
     sudo python3 collect_results.py            # summary of the logs
     sudo python3 collect_results.py --rates    # also: video packet rates on the path nodes
 
-Prints the metric in use, the VIDEO statistics per client and flow (averages), the
-video lines that show a problem, the route changes and failures with their times,
-the last PING path of each client and, with --rates, how many video packets each
-path node receives and forwards in 5 s (it sends 'video' to the running nodes).
+Prints the video statistics per client, route changes and failures, and each client's
+last PING path.
 """
 import collections
 import os

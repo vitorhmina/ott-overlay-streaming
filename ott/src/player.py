@@ -3,10 +3,8 @@
 
     python3 player.py S1/F1 [--port 5002] [--headless] [--frames N] [--save out.mjpeg]
 
-Connects to 127.0.0.1:PORT (the node's TCP port + 2) and sends WATCH; the node activates
-the flow (as 'play' does) and sends each rebuilt JPEG frame preceded by its length (4 bytes).
-Closing the window (or Ctrl+C) disconnects, and the node deactivates the flow if no one
-else plays it. Without a display or Pillow, --headless only prints the frame rate.
+Sends WATCH to the node on 127.0.0.1:PORT, which activates the flow and sends back the
+frames, each prefixed by its 4-byte length. Closing the window stops the flow.
 """
 import argparse
 import io
@@ -20,7 +18,7 @@ import time
 from messages import recv_exact, send_msg
 
 FRAME_LEN = struct.Struct("!I")
-SCALE = 2                         # window zoom (the test videos are small to fit 1 Mbit/s links)
+SCALE = 2                         # window zoom, the test videos are small
 
 
 def frames(sock):

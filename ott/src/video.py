@@ -1,16 +1,13 @@
-"""Stage 4: video data plane (MJPEG over UDP along the overlay routes).
+"""MJPEG over UDP: each frame is split into packets of at most MAX_PACKET bytes.
 
-Each JPEG frame is split into UDP packets of at most MAX_PACKET bytes, so no packet
-relies on IP fragmentation. Packet = HEADER + a slice of the frame:
+Packet = HEADER + a slice of the frame:
 
   flow   16 bytes  "SERVER/FLOW", zero padded
   frame  uint32    frame number (counts up while the server streams)
   part   uint16    index of this slice
   parts  uint16    number of slices of the frame
   ts     double    server send time (s); all CORE nodes share the host clock
-  ttl    uint8     decremented at each hop, dropped at 0 (guards against loops)
-
-Intermediate nodes only forward packets; nodes that play the flow reassemble frames.
+  ttl    uint8     decremented at each hop, dropped at 0
 """
 import struct
 import time
@@ -19,16 +16,12 @@ HEADER = struct.Struct("!16sIHHdB")
 MAX_PACKET = 1400
 MAX_SLICE = MAX_PACKET - HEADER.size
 TTL = 32
-FPS = 20                       # frame rate of every stream (as in the course's example code)
+FPS = 20
 SOI, EOI = b"\xff\xd8", b"\xff\xd9"
 
 
 def read_mjpeg(path):
-    """Return the JPEG frames of an MJPEG file.
-
-    Accepts raw concatenated JPEGs and the course's movie.Mjpeg format
-    (each frame preceded by its length in 5 ASCII digits).
-    """
+    """Return the JPEG frames of an MJPEG file (raw JPEGs or 5-digit length prefixed)."""
     data = open(path, "rb").read()
     frames = []
     if data[:2] == SOI:

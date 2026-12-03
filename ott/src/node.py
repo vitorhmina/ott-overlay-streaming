@@ -1,24 +1,9 @@
-"""Overlay node: listens on TCP, connects to its neighbors, exchanges full-duplex HELLO.
+"""Overlay node: TCP links to the neighbors, heartbeats and the UDP video data plane.
 
-Overlay construction (two strategies):
-  * manual:       --connect IP ... gives the neighbors directly;
-  * bootstrapper: --bootstrap IP sends REGISTER to the bootstrapper, which replies with
-                  NEIGHBORS, the neighbor list read from its config file.
-                  For each pair of neighbors only one side opens the link: the higher id.
-                  On a clean exit (quit) the node sends LEAVE to its neighbors and the bootstrapper.
-
-Heartbeat: every HEARTBEAT_INTERVAL a HEARTBEAT goes to each neighbor, which answers with
-HEARTBEAT_ACK (also used to measure RTT). A neighbor silent for DEAD_AFTER seconds is dropped.
-HEARTBEAT/ANNOUNCE/PING are only sent to identified links (HELLO received), so they never
-reach a short-lived REGISTER/LEAVE connection.
-Links this node opened are reopened automatically when they drop and the neighbor returns.
-Routes (stage 2) and PING (stage 3) live in routing.py; the Node only carries the messages
-and executes the actions the Router returns.
-
-Video (stage 4, see video.py): data travels over UDP on port+1. Servers stream each served
-flow while its route has destinations; every node forwards the packets to its route's
-destinations, and nodes that play the flow rebuild the frames, log fps/losses/delay and pass
-the frames to local viewers (player.py), which connect to 127.0.0.1 on port+2.
+Neighbors come from --connect or from the bootstrapper (REGISTER -> NEIGHBORS); of each
+pair, the higher id opens the link. Routing is in routing.py: the Node sends the messages
+and runs the actions the Router returns. Video goes over UDP on port+1, and local viewers
+(player.py) connect to 127.0.0.1:port+2.
 """
 import os
 import socket
@@ -127,7 +112,7 @@ class Node:
         threading.Thread(target=self._reconnect_loop, daemon=True).start()
         threading.Thread(target=self._route_loop, daemon=True).start()
         if self.bootstrapper:
-            # this node is the bootstrapper: its neighbors come straight from the config
+            # the bootstrapper reads its own neighbors from the config
             for w in self.bootstrapper.warnings:
                 log(self.node_id, f"config: {w}")
             self.bootstrapper.register(self.node_id, self.bootstrapper.addr_of(self.node_id)[0])
@@ -244,7 +229,7 @@ class Node:
     def _heartbeat_loop(self):
         while True:
             time.sleep(HEARTBEAT_INTERVAL)
-            now = time.monotonic()            # never jumps, unlike the wall clock (WSL resyncs it)
+            now = time.monotonic()            # WSL can make the wall clock jump
             with self.lock:
                 peers = [p for p in self.peers if not p.transient]
             for p in peers:
@@ -414,7 +399,7 @@ class Node:
         for line in self.bootstrapper.summary():
             out(line)
 
-    # ---------- video (stage 4) ----------
+    # ---------- video ----------
     def _start_video(self):
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp.bind(("0.0.0.0", self.data_port))
@@ -431,13 +416,12 @@ class Node:
                           + (f", serving {served}" if served else ""))
 
     def _stream(self, flow):
-        """Server: play the file in a loop, sending each frame to the route's destinations.
+        """Server: loop over the file, sending each frame to the route's destinations.
 
-        A frame's packets are spread over half the frame interval instead of sent in one
-        burst, so rate-limited links (1-2 Mbit/s in the underlay) queue rather than drop them.
+        A frame's packets are spread over half the frame interval so slow links don't drop them.
         """
         frames, name = self.videos[flow], f"{self.node_id}/{flow}"
-        n, start = 0, time.monotonic()            # frame counter: runs even with no viewers (live)
+        n, start = 0, time.monotonic()            # keeps counting with no viewers, like live TV
         while True:
             dests = self.router.destinations(self.node_id, flow)
             if dests:

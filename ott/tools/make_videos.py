@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """Generate the test videos in ott/media (needs Pillow: pip install pillow).
 
-Four short MJPEG loops (256x144, 3 s at 20 fps), each with its own colour and name,
-a moving marker and a frame counter, so a viewer can tell the streams apart and
-see that frames keep arriving. Based on the video generator from the joao branch.
-
-The frames are kept small (about 1.6 KB, two UDP packets, ~0.27 Mbit/s per flow) so
-that both flows of a server fit in the underlay's 1 Mbit/s O10-O8 link. Shapes are
-drawn at twice the size and scaled down: smooth edges compress better in JPEG.
+Four 3 s loops at 256x144 with a name, a moving marker and a frame counter. Frames are
+about 1.6 KB so both flows of a server fit in the underlay's 1 Mbit/s O10-O8 link.
+Based on the video generator from the joao branch.
 """
 import math
 import pathlib
