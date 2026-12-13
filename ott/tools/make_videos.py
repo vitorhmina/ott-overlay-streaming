@@ -2,8 +2,8 @@
 """Generate the test videos in ott/media (needs Pillow: pip install pillow).
 
 Four 3 s loops at 256x144 with a name, a moving marker and a frame counter. Frames are
-about 1.6 KB so both flows of a server fit in the underlay's 1 Mbit/s O10-O8 link.
-Based on the video generator from the joao branch.
+about 1.6 KB (2 packets), so both flows of a server fit in the underlay's 1 Mbit/s
+O10-O8 link. Each image is drawn at twice the size and scaled down, to smooth the lines.
 """
 import math
 import pathlib

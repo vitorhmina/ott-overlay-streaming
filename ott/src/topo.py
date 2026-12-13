@@ -56,7 +56,7 @@ def args_for(cfg, path, nid):
     info = nodes[nid]
     args = []
     port = info.get("port", default_port)
-    if port != 5000:                       # 5000 = ott.py's default port
+    if port != 5000:                       # 5000 is ott.py's default port
         args += ["--port", str(port)]
     boot = bootstrapper(cfg)
     if nid == boot:

@@ -274,7 +274,7 @@
     <link node1="8" node2="10">
       <iface1 id="2" name="eth2" ip4="10.0.16.1" ip4_mask="24" />
       <iface2 id="0" name="eth0" ip4="10.0.16.2" ip4_mask="24" />
-      <options delay="5000" bandwidth="1000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+      <options delay="5000" bandwidth="1000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="100" />
     </link>
     <link node1="9" node2="10">
       <iface1 id="2" name="eth2" ip4="10.0.17.1" ip4_mask="24" />
@@ -335,7 +335,7 @@
     </link>
     <link node1="16" node2="15">
       <iface1 id="0" name="eth0" ip4="10.0.22.10" ip4_mask="24" />
-      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="100" />
     </link>
     <link node1="25" node2="15">
       <iface1 id="0" name="eth0" ip4="10.0.22.11" ip4_mask="24" />
@@ -344,7 +344,7 @@
     <link node1="3" node2="26">
       <iface1 id="2" name="eth2" ip4="10.0.23.1" ip4_mask="24" />
       <iface2 id="0" name="eth0" ip4="10.0.23.2" ip4_mask="24" />
-      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="0" />
+      <options delay="1000" bandwidth="2000000" loss="0.0" dup="0" jitter="0" unidirectional="0" buffer="100" />
     </link>
     <link node1="10" node2="27">
       <iface1 id="3" name="eth3" ip4="10.0.24.1" ip4_mask="24" />

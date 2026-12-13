@@ -1,29 +1,33 @@
-"""Routing: servers flood periodic announcements, clients activate the reverse path.
+"""Routing: the servers announce their flows and the clients activate the path back.
 
-  ANNOUNCE   {server, flow, seq, metric, delay, path}  flooded every ANNOUNCE_INTERVAL
-  ACTIVATE   {server, flow}  sent to the origin hop by hop, repeated while active
+Messages:
+  ANNOUNCE   {server, flow, seq, metric, delay, path}  sent by the servers every 5 s
+  ACTIVATE   {server, flow}  sent to the origin, hop by hop up to the server
   DEACTIVATE {server, flow}  same path, stops the flow
   PING       {server, flow, seq, ts, path, delay}  follows the active routes only
 
-Each node keeps every neighbor's last announcement; the best one (with hysteresis) is the
-origin, and the next best takes over when it is lost. Methods return (target, message,
-exclude) actions for the Node to send; target "*" means every neighbor but 'exclude'.
+Each node keeps the last announcement of every neighbor (its candidates). The best one is
+the origin of the route, and if the origin is lost the next best takes over.
+
+The Router does no network I/O: its methods return a list of (target, message, exclude)
+for the Node to send, where target "*" means every neighbor except 'exclude'. This way
+the logic can be tested without a network.
 """
 import threading
 import time
 
 ANNOUNCE_INTERVAL = 5.0
 PING_INTERVAL = 20.0
-ROUTE_TIMEOUT = 3 * ANNOUNCE_INTERVAL   # candidate not announced for this long -> expires
+ROUTE_TIMEOUT = 3 * ANNOUNCE_INTERVAL   # a candidate not announced for this long expires
 
 
 class Cand:
-    """A neighbor's announcement, valued as the better of its current and previous rounds.
-
-    A longer path often arrives first in a round, so the latest message alone makes routes flap.
+    """A neighbor's announcement. It is valued as the better of the current and previous
+    rounds, because a longer path often arrives first in a round and using only the latest
+    message made the routes flap.
     """
     def __init__(self, cur, seq, before, key):
-        self.cur, self.seq, self.before = cur, seq, before    # (hops, delay, path) each
+        self.cur, self.seq, self.before = cur, seq, before    # each is (hops, delay, path)
         best = cur if before is None or key(*cur[:2]) <= key(*before[:2]) else before
         self.hops, self.delay, self.path = best
         self.ts = time.monotonic()
@@ -34,11 +38,11 @@ class Route:
         self.server, self.flow = server, flow
         self.source = False      # this node is the flow's server
         self.seq = -1            # highest seq seen
-        self.cands = {}          # neighbor -> Cand
+        self.cands = {}          # candidates, by neighbor
         self.origin = None
         self.dests = set()
         self.local = False       # this node plays the flow
-        self.fwd_seq, self.fwd_key = -1, None
+        self.fwd = None          # last announcement passed on: (seq, origin, hops, delay)
         self.last_ping = -1                # highest PING seq handled
         self.ping_seq = int(time.time())   # time-based so it survives restarts
 
@@ -50,7 +54,7 @@ class Route:
 class Router:
     def __init__(self, node_id, log, metric="hops"):
         self.id, self.log, self.metric = node_id, log, metric
-        self.routes = {}         # (server, flow) -> Route
+        self.routes = {}         # routes, by (server, flow)
         self.want = set()        # flows this node wants to play (even before a route exists)
         self.seq = int(time.time())   # time-based start so it survives restarts
         self.lock = threading.RLock()
@@ -63,7 +67,11 @@ class Router:
         return (hops, delay) if self.metric == "hops" else (delay, hops)
 
     def _worth(self, b, c):
-        """Is switching from the current candidate c to b worth it? (hysteresis)"""
+        """Is switching from the current candidate c to b worth it?
+
+        A similar path is not enough (it must be 20% and 1 ms better), otherwise small
+        changes in the measured delay would keep moving the route.
+        """
         if self.metric == "hops":
             return b.hops < c.hops or (b.hops == c.hops and b.delay < c.delay * 0.8 - 1)
         return b.delay < c.delay * 0.8 - 1
@@ -82,6 +90,8 @@ class Router:
         return [(r.origin, self._msg("ACTIVATE" if r.active else "DEACTIVATE", r), None)]
 
     def _reselect(self, r):
+        """Drop expired candidates and choose the origin again; if it changes, move the
+        activation from the old origin to the new one."""
         now = time.monotonic()
         for nb in [n for n, c in r.cands.items() if now - c.ts > ROUTE_TIMEOUT]:
             del r.cands[nb]
@@ -94,9 +104,11 @@ class Router:
         r.origin = new
         name = f"{r.server}/{r.flow}"
         if new:
-            c = r.cands[new]
+            c, o = r.cands[new], r.cands.get(old)
+            why = "" if not old else (f"; {old} had {o.hops} hops, {o.delay:.1f} ms" if o
+                                      else f"; {old} expired")
             self.log(f"route {name}: origin {old or '-'} -> {new} "
-                     f"({c.hops} hops, {c.delay:.1f} ms)")
+                     f"({c.hops} hops, {c.delay:.1f} ms{why})")
         else:
             self.log(f"route {name}: lost origin {old}, no path")
         acts = []
@@ -125,7 +137,7 @@ class Router:
     def on_announce(self, frm, m, link_ms):
         server, flow, path = m["server"], m["flow"], m["path"]
         if server == self.id or self.id in path:
-            return []
+            return []                                    # our own flow, or a loop
         key = (server, flow)
         with self.lock:
             r = self.routes.get(key)
@@ -134,8 +146,9 @@ class Router:
                 self.log(f"new route announced: {server}/{flow}")
             prev = r.cands.get(frm)
             if prev and m["seq"] < prev.seq:
-                return []
+                return []                                # older than what we have
             r.seq = max(r.seq, m["seq"])
+            # add the link to this neighbor to the path's cost
             cur, before = (m["metric"] + 1, m["delay"] + link_ms, path), None
             if prev and m["seq"] == prev.seq:            # same round: keep its best message
                 if self._order(*prev.cur[:2]) <= self._order(*cur[:2]):
@@ -148,18 +161,20 @@ class Router:
             if key in self.want and not r.local:
                 was = r.active
                 r.local = True
-                acts += self._activity(r, was)   # origin may still be None: _reselect activates it
+                acts += self._activity(r, was)   # if there is no origin yet, _reselect activates it
             acts += self._reselect(r)
-            # forward once per seq, and again only if a better path shows up in that round
-            rnd = {n: c for n, c in r.cands.items() if c.seq == r.seq}
-            if rnd:
-                nb = min(rnd, key=lambda n: self._key(rnd[n]))
-                c, k = rnd[nb], self._key(rnd[nb])
-                if r.fwd_seq != r.seq or k < r.fwd_key:
-                    r.fwd_seq, r.fwd_key = r.seq, k
+            # Pass on only the path this node uses (its origin's), once per round and again
+            # if it changes. Passing on other paths let two neighbors choose each other at the
+            # same time, which made a loop for one round.
+            c = r.cands.get(r.origin)
+            if c is not None and c.seq == r.seq:
+                fwd = (r.seq, r.origin, c.hops, round(c.delay, 1))
+                if fwd != r.fwd:
+                    r.fwd = fwd
                     acts.append(("*", {"type": "ANNOUNCE", "from": self.id, "server": server,
                                        "flow": flow, "seq": r.seq, "metric": c.hops,
-                                       "delay": round(c.delay, 2), "path": c.path + [self.id]}, nb))
+                                       "delay": round(c.delay, 2), "path": c.path + [self.id]},
+                                 r.origin))
             return acts
 
     def on_activate(self, frm, server, flow):
@@ -193,7 +208,7 @@ class Router:
         return acts
 
     def tick(self):
-        """Expire old candidates and delete inactive routes with no path."""
+        """Runs every second: expires old candidates and deletes inactive routes with no path."""
         acts = []
         with self.lock:
             for key, r in list(self.routes.items()):
@@ -206,7 +221,8 @@ class Router:
         return acts
 
     def refresh_activations(self):
-        """Re-send ACTIVATE to the origin of every active route (periodic refresh)."""
+        """Re-send ACTIVATE to the origin of every active route. Activations are soft state:
+        if one is lost, or the origin restarted, the next refresh fixes it."""
         with self.lock:
             return [(r.origin, self._msg("ACTIVATE", r), None)
                     for r in self.routes.values()
@@ -214,7 +230,8 @@ class Router:
 
     # ---------- local client ----------
     def resolve(self, text):
-        """'S1/F1' -> (S1, F1); with no argument, only if there is a single remote route."""
+        """Turns 'S1/F1' into (S1, F1). With no argument, picks the only remote route, if
+        there is just one."""
         with self.lock:
             if text and "/" in text:
                 s, _, f = text.partition("/")
@@ -304,7 +321,7 @@ class Router:
                 self.log(f"PING from {frm} for unknown flow {name}")
                 return []
             if self.id in path or m["seq"] <= r.last_ping:
-                return []                                  # loop or duplicate
+                return []                                  # a loop or a duplicate
             r.last_ping = m["seq"]
             path = path + [self.id]
             delay = m["delay"] + link_ms

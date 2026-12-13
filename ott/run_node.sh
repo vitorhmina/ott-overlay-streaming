@@ -8,11 +8,11 @@
 #   run_node.sh kill [clean]                 (inside a node) kill this node
 #   run_node.sh id                           (inside a node) print this node's id
 #
-# A CORE node's id is the config node owning one of its IPs. Config: $OTT_CONFIG, else the
-# one given to 'all', else the underlay topology's.
+# A CORE node finds its id by looking for one of its IPs in the config. The config is
+# $OTT_CONFIG, else the one given to 'all', else the underlay topology's.
 #
-# Console commands (read by 'commands' and deploy.sh): #@ name|usage|description|kind
-# kind: node = sent to the node's FIFO, local = handled here, func = bashrc function
+# Console commands, read by 'commands' and by deploy.sh: #@ name|usage|description|kind
+# kind: node = sent to the node through its FIFO, local = handled here, func = bashrc function
 #@ routes|routes|route table (origin, metric, destinations, state)|node
 #@ peers|peers|connected neighbors, RTT and missing neighbors|node
 #@ nodes|nodes|registered nodes (bootstrapper only)|node
@@ -21,7 +21,7 @@
 #@ play|play SERVER/FLOW|activate a flow (e.g. play S1/F1)|node
 #@ stop|stop SERVER/FLOW|deactivate a flow (e.g. stop S1/F1)|node
 #@ probe|probe FLOW|server only: send a PING now (e.g. probe F1)|node
-#@ logs|logs [on|off]|show the PING and VIDEO statistics lines in the consoles (off after 'all')|local
+#@ logs|logs [on/off]|show the PING and VIDEO statistics lines in the consoles (off after 'all')|local
 #@ watch|watch SERVER/FLOW|play a flow in a window (e.g. watch S1/F1; add --headless without a display)|local
 #@ start|start|start this node in the background|local
 #@ kill|kill [clean]|kill this node (clean = leave cleanly with LEAVE)|func
@@ -29,9 +29,9 @@
 #@ commands|commands|list the available commands|local
 
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-LOGS_ON=/tmp/ott_logs_on      # 'logs on': consoles show PING/VIDEO lines ('all' clears /tmp/ott_*)
+LOGS_ON=/tmp/ott_logs_on      # if it exists, the consoles show the PING/VIDEO lines ('logs on')
 
-# config name (cenario1) or path -> absolute path
+# config name (e.g. cenario1) or path, to an absolute path
 resolve_cfg() {
   case "$1" in
     */*|*.json) readlink -f "$1" ;;
@@ -50,8 +50,8 @@ node_id() {
   python3 -B "$DIR/topo.py" "$CFG" id 2>/dev/null
 }
 
-# CORE routers whose Quagga startup failed (zebra running, ospfd not):
-# restart their routing the same way CORE starts it.
+# Sometimes CORE starts zebra but not ospfd on a router, which then only knows its own
+# networks. Restart the routing of those routers the same way CORE starts it.
 fix_routing() {
   local s n conf fixed=()
   for s in "$SESS"/*; do
@@ -68,10 +68,22 @@ fix_routing() {
   fi
 }
 
-# Wait (up to 90 s) until every config node reaches the bootstrapper over IP,
+# Docker sets the host firewall to drop forwarded packets, and with bridge-nf-call-* on,
+# CORE's links (host bridges) go through it: every packet between nodes is lost.
+fix_bridges() {
+  local f changed=
+  for f in /proc/sys/net/bridge/bridge-nf-call-*; do
+    [ -e "$f" ] && [ "$(cat "$f")" != 0 ] && { echo 0 > "$f"; changed=1; }
+  done
+  if [ -n "$changed" ]; then
+    echo "the host firewall was filtering CORE's links (Docker?): turned off, OSPF needs ~40 s"
+  fi
+}
+
+# Wait (up to 60 s, usually a few) until every config node reaches the bootstrapper,
 # then list the ones that still cannot (an underlay routing problem).
 wait_routes() {
-  local boot_ip=$1 s tmp pending=("${@:2}") still deadline=$((SECONDS + 90))
+  local boot_ip=$1 s tmp pending=("${@:2}") still deadline=$((SECONDS + 60))
   echo "waiting for every node to reach the bootstrapper ($boot_ip) ..."
   while [ ${#pending[@]} -gt 0 ] && [ $SECONDS -lt $deadline ]; do
     tmp=$(mktemp -d)
@@ -198,6 +210,7 @@ auto)
     echo "$ID is already running (use 'kill' first)"
     exit 1
   fi
+  # the node reads its console commands from a FIFO, so they can be sent from any shell
   rm -f "$FIFO"; mkfifo "$FIFO"
   echo "$DIR/run_node.sh --id $ID $ARGS" > /tmp/ott_$ID.cmd
   setsid nohup bash -c "exec 3<>$FIFO; exec python3 -B $DIR/ott.py --id $ID $ARGS <&3 >>$LOG 2>&1" >/dev/null 2>&1 </dev/null &
@@ -238,6 +251,7 @@ all)
   [ -n "$BOOT_SOCK" ] || { echo "bootstrapper $BOOT_ID is not in this session (wrong config?)"; exit 1; }
 
   # the overlay runs on top of the underlay's IP routing: make sure it works
+  fix_bridges
   fix_routing
   wait_routes "$(python3 -B "$DIR/topo.py" "$CFG" ip "$BOOT_ID")" "${OTHERS[@]}"
 

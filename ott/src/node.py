@@ -1,10 +1,14 @@
-"""Overlay node: TCP links to the neighbors, heartbeats and the UDP video data plane.
+"""Overlay node: TCP links to the neighbors, heartbeats and the video over UDP.
 
-Neighbors come from --connect or from the bootstrapper (REGISTER -> NEIGHBORS); of each
-pair, the higher id opens the link. Routing is in routing.py: the Node sends the messages
-and runs the actions the Router returns. Video goes over UDP on port+1, and local viewers
-(player.py) connect to 127.0.0.1:port+2.
+The neighbors come from --connect or from the bootstrapper (REGISTER, answered with
+NEIGHBORS). Of each pair of neighbors only the one with the higher id opens the link, so
+there are never two links between the same nodes.
+
+The routing decisions are in routing.py; this file sends the messages the Router asks for.
+Ports: control on PORT (TCP), video on PORT+1 (UDP), local viewers (player.py) on
+127.0.0.1:PORT+2.
 """
+import collections
 import os
 import socket
 import struct
@@ -22,7 +26,8 @@ NEIGHBOR_MSGS = {"HEARTBEAT", "HEARTBEAT_ACK", "ANNOUNCE", "PING", "ACTIVATE", "
 
 DEFAULT_PORT = 5000
 HEARTBEAT_INTERVAL = 2.0  # seconds between HEARTBEATs
-DEAD_AFTER = 6.0          # silent for this long -> neighbor is dead
+DEAD_AFTER = 6.0          # a neighbor silent for this long is considered dead
+RTT_SAMPLES = 4           # link RTT = lowest of the last 4 samples, so one spike doesn't count
 RECONNECT_EVERY = 3.0     # seconds between reconnect / register attempts
 VIDEO_REPORT = 5.0        # seconds between video statistics lines
 FRAME_LEN = struct.Struct("!I")   # frame length prefix on the viewer connection
@@ -32,7 +37,7 @@ _print_lock = threading.Lock()
 
 
 def out(text):
-    """Print one line; a single write under a lock, so threads never mix lines."""
+    """Print one line. It is a single write under a lock, so threads never mix their lines."""
     with _print_lock:
         sys.stdout.write(text + "\n")
         sys.stdout.flush()
@@ -51,13 +56,17 @@ class Peer:
         self.peer_id = None
         self.transient = False        # short REGISTER/LEAVE connection, not a neighbor
         self.last_seen = time.monotonic()  # last message received
-        self.rtt_ms = None            # measured with HEARTBEAT/HEARTBEAT_ACK
+        self.rtts = collections.deque(maxlen=RTT_SAMPLES)   # measured with the heartbeats
         self.data_port = None         # neighbor's UDP video port (sent in HELLO)
         self.lock = threading.Lock()
 
     def send(self, msg):
         with self.lock:
             send_msg(self.sock, msg)
+
+    @property
+    def rtt_ms(self):
+        return min(self.rtts) if self.rtts else None
 
     def start(self):
         threading.Thread(target=self._reader, daemon=True).start()
@@ -86,17 +95,18 @@ class Node:
         self.bootstrap_addr = None        # (ip, port) of the bootstrapper, if used
         self.peers = []
         self.targets = []                 # (ip, port) this node must stay connected to
-        self.expected = {}                # id -> (ip, port): neighbors given by the bootstrapper
+        self.expected = {}                # neighbors given by the bootstrapper: id to (ip, port)
         self.lock = threading.Lock()
         self.router = Router(node_id, lambda t: log(node_id, t), metric)
         self.data_port, self.viewer_port = port + 1, port + 2
-        self.videos = {}                  # served flow -> list of JPEG frames
+        self.videos = {}                  # flows this node serves, with their JPEG frames
         self.udp = None
-        self.rebuild = {}                 # "S/F" -> video.Reassembler
-        self.stats = {}                   # "S/F" -> statistics of the current report
-        self.viewers = {}                 # "S/F" -> sockets of local viewers
+        # the next dicts are indexed by "S/F" (e.g. "S1/F1")
+        self.rebuild = {}                 # video.Reassembler of each flow played here
+        self.stats = {}                   # statistics for the current 5 s report
+        self.viewers = {}                 # sockets of the local viewers
         self.watch_only = set()           # (server, flow) activated by a viewer, not by 'play'
-        self.counters = {}                # "S/F" -> {"rx": packets, "fwd": packets, "played": frames}
+        self.counters = {}                # packets received and forwarded, frames played
         self.last_report = time.monotonic()
 
     def add_video(self, flow, path):
@@ -229,7 +239,7 @@ class Node:
     def _heartbeat_loop(self):
         while True:
             time.sleep(HEARTBEAT_INTERVAL)
-            now = time.monotonic()            # WSL can make the wall clock jump
+            now = time.monotonic()            # not time.time(): the WSL clock jumps now and then
             with self.lock:
                 peers = [p for p in self.peers if not p.transient]
             for p in peers:
@@ -237,7 +247,7 @@ class Node:
                     self.remove_peer(p, f"timeout ({DEAD_AFTER:.0f}s without reply)")
                     continue
                 if p.peer_id is None:
-                    continue              # no HELLO yet: may be a REGISTER connection
+                    continue              # no HELLO yet: it may be a REGISTER connection
                 try:
                     p.send({"type": "HEARTBEAT", "from": self.node_id, "ts": now})
                 except OSError:
@@ -245,6 +255,8 @@ class Node:
 
     # ---------- routes ----------
     def _route_loop(self):
+        """Periodic work: expire routes, announce the served flows, refresh activations,
+        send PINGs and log the video statistics."""
         last = last_ping = 0.0
         while True:
             time.sleep(1.0)
@@ -284,6 +296,8 @@ class Node:
 
     # ---------- neighbor management ----------
     def _add_peer(self, sock, addr, target=None):
+        # control messages are small: send them at once instead of waiting to fill a segment
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         peer = Peer(self, sock, addr, target)
         with self.lock:
             self.peers.append(peer)
@@ -325,7 +339,9 @@ class Node:
 
     # ---------- incoming messages ----------
     def handle(self, peer, msg):
+        """Handle one control message from a link."""
         t = msg.get("type")
+        # any message from a neighbor tells us who is on the other side, even before HELLO
         if peer.peer_id is None and t in NEIGHBOR_MSGS:
             peer.peer_id = msg.get("from")
         if t == "HELLO":
@@ -339,8 +355,9 @@ class Node:
         elif t == "HEARTBEAT":
             peer.send({"type": "HEARTBEAT_ACK", "from": self.node_id, "ts": msg["ts"]})
         elif t == "HEARTBEAT_ACK":
-            peer.rtt_ms = (time.monotonic() - msg["ts"]) * 1000   # our own ts, echoed
+            peer.rtts.append((time.monotonic() - msg["ts"]) * 1000)   # our own ts, echoed
         elif t == "ANNOUNCE":
+            # the link's delay is half its RTT (1 ms until the first heartbeat answer)
             link_ms = peer.rtt_ms / 2 if peer.rtt_ms is not None else 1.0
             self.apply(self.router.on_announce(msg["from"], msg, link_ms))
         elif t == "PING":
@@ -384,7 +401,8 @@ class Node:
         now = time.monotonic()
         for p in peers:
             rtt = f"{p.rtt_ms:.1f} ms" if p.rtt_ms is not None else "?"
-            out(f"    {p.name():22} rtt={rtt:10} seen {now - p.last_seen:.1f}s ago")
+            top = f"(max {max(p.rtts):.0f})" if p.rtts else ""
+            out(f"    {p.name():22} rtt={rtt:9} {top:10} seen {now - p.last_seen:.1f}s ago")
         if self.expected:
             connected = {p.peer_id for p in peers}
             missing = [nid for nid in self.expected if nid not in connected]
@@ -416,9 +434,10 @@ class Node:
                           + (f", serving {served}" if served else ""))
 
     def _stream(self, flow):
-        """Server: loop over the file, sending each frame to the route's destinations.
+        """Server: loop over the video file, sending each frame to the route's destinations.
 
-        A frame's packets are spread over half the frame interval so slow links don't drop them.
+        The packets of a frame are spread over half the frame interval: sent in one burst,
+        they filled the queue of the 1 Mbit/s link and some were dropped.
         """
         frames, name = self.videos[flow], f"{self.node_id}/{flow}"
         n, start = 0, time.monotonic()            # keeps counting with no viewers, like live TV
@@ -435,7 +454,7 @@ class Node:
                 self._count(name, "fwd", len(pkts) * len(dests))
             n += 1
             wait = start + n / video.FPS - time.monotonic()
-            if wait < -1.0:                       # paused for a while: carry on, no catch-up burst
+            if wait < -1.0:                       # fell behind (e.g. paused): no burst to catch up
                 start, wait = time.monotonic() - n / video.FPS, 0.0
             time.sleep(max(0.0, wait))
 
@@ -460,6 +479,7 @@ class Node:
                 continue
             server, _, flow = name.partition("/")
             self._count(name, "rx")
+            # the TTL is only a safety net: packets follow the routes, which have no loops
             dests = self.router.destinations(server, flow) if ttl > 1 else set()
             if dests:
                 fwd = video.with_ttl(pkt, ttl - 1)
@@ -481,6 +501,7 @@ class Node:
         st = self._flow_stats(name)
         if not st["frames"]:
             st["since"] = time.monotonic()        # first frame of this report
+        # a gap in the frame numbers means lost frames (a big jump means the server restarted)
         if st["last"] is not None and 0 < frame_no - st["last"] < 1000:
             st["lost"] += frame_no - st["last"] - 1
         st["last"] = frame_no
@@ -547,6 +568,7 @@ class Node:
         conn.settimeout(1.0)                      # a stuck viewer must not block the data path
         with self.lock:
             self.viewers.setdefault(name, set()).add(conn)
+        # if 'play' already activated the flow, the viewer must not deactivate it when it closes
         if key not in self.router.want:
             self.watch_only.add(key)
             self.apply(self.router.play(*key))

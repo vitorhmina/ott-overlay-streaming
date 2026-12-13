@@ -81,8 +81,9 @@ def main():
         if not name:
             node.router.add_source(flow)          # announced only, no video
             continue
-        here = pathlib.Path(__file__).resolve().parent     # media/ next to ott.py when deployed,
-        path = next((c for c in (pathlib.Path(name), here / "media" / name,    # ../media in the repo
+        # a path, or a name in media/ (next to ott.py when deployed, ../media in the repo)
+        here = pathlib.Path(__file__).resolve().parent
+        path = next((c for c in (pathlib.Path(name), here / "media" / name,
                                  here.parent / "media" / name) if c.exists()), pathlib.Path(name))
         try:
             node.add_video(flow, path)

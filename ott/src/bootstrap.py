@@ -1,7 +1,8 @@
 """Bootstrapper: reads the overlay from a JSON config and gives each node its neighbors.
 
 Config: {"port": 5000, "nodes": {"S1": {"ip": "10.0.10.10", "neighbors": ["O1"]}, ...}}
-Links are made symmetric. The "bootstrapper", "serve" and "play" fields are read by topo.py.
+A link only needs to be written on one of its two nodes; it is added to the other one.
+The "bootstrapper", "serve" and "play" fields are read by topo.py.
 """
 import json
 import threading
@@ -25,7 +26,7 @@ class Bootstrapper:
                 if nid not in other:
                     other.append(nid)
                     self.warnings.append(f"link {nb}-{nid} added to make it symmetric")
-        self.registered = {}  # id -> (ip, registration time)
+        self.registered = {}  # registered nodes: id to (ip, registration time)
         self.lock = threading.Lock()
 
     def addr_of(self, nid):
@@ -40,8 +41,8 @@ class Bootstrapper:
         return result
 
     def register(self, nid, src_ip, ips=None):
-        """Reply to a REGISTER; warns if the configured IP is not one of the node's ips,
-        since that is the IP its neighbors connect to."""
+        """Reply to a REGISTER. Warns if the configured IP is not one of the node's IPs,
+        since that is the IP its neighbors will connect to."""
         if nid not in self.nodes:
             return {"type": "ERROR", "error": f"node {nid!r} is not in {self.path}"}
         with self.lock:

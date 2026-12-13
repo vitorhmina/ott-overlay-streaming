@@ -1,4 +1,7 @@
-"""Control messages: JSON with a 4-byte length prefix."""
+"""Control messages: JSON preceded by a 4-byte length.
+
+TCP is a byte stream, so the length tells the receiver where each message ends.
+"""
 import json
 import struct
 

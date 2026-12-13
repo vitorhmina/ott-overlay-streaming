@@ -6,7 +6,7 @@ Packet = HEADER + a slice of the frame:
   frame  uint32    frame number (counts up while the server streams)
   part   uint16    index of this slice
   parts  uint16    number of slices of the frame
-  ts     double    server send time (s); all CORE nodes share the host clock
+  ts     double    server send time (s), to measure the delay (all CORE nodes share the host clock)
   ttl    uint8     decremented at each hop, dropped at 0
 """
 import struct
@@ -21,7 +21,11 @@ SOI, EOI = b"\xff\xd8", b"\xff\xd9"
 
 
 def read_mjpeg(path):
-    """Return the JPEG frames of an MJPEG file (raw JPEGs or 5-digit length prefixed)."""
+    """Return the JPEG frames of an MJPEG file.
+
+    Two formats are accepted: JPEGs one after the other (ours), or each JPEG preceded by its
+    size in 5 ASCII digits (the movie.Mjpeg format of the course's example).
+    """
     data = open(path, "rb").read()
     frames = []
     if data[:2] == SOI:
@@ -76,18 +80,19 @@ class Reassembler:
         self.last = -1             # last frame delivered
 
     def add(self, frame_no, part, parts, payload):
-        if frame_no + 1000 < self.last:          # numbering went far back: start over
+        if frame_no + 1000 < self.last:          # server restarted: start over
             self.pending.clear()
             self.last = -1
         if frame_no <= self.last:
-            return None
+            return None                          # late slice of an old frame
         slices = self.pending.setdefault(frame_no, {})
         slices[part] = payload
         if len(slices) < parts:
-            if len(self.pending) > self.keep:
+            if len(self.pending) > self.keep:      # a slice was lost: give up the oldest frame
                 del self.pending[min(self.pending)]
             return None
         jpeg = b"".join(slices[i] for i in range(parts))
+        # older incomplete frames can no longer be shown in order
         for n in [n for n in self.pending if n <= frame_no]:
             del self.pending[n]
         self.last = frame_no

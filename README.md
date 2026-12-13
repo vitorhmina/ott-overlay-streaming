@@ -21,6 +21,8 @@ Practical assignment 2 for Engenharia de Serviços em Rede, MSc in Informatics E
 | Overlay | O1 – O10 | Intermediate nodes that forward and replicate the flows |
 | Clients | C17 – C31 | Attached to O1, O2, O5, O7, O9 and O10 |
 
+The three rate-limited links (S1–n15, n3–S2 at 2 Mbit/s, n8–n10 at 1 Mbit/s) have a 100-packet queue. With CORE's default the queue holds only 2 packets, so video and TCP packets are dropped (lost frames, 200 ms RTT spikes).
+
 `topologies/cenario1.xml` with `ott/config/cenario1.json` is scenario 1 (one server, one overlay node, two clients). `ott/config/cenario2.json` describes scenario 2, which has no CORE topology yet.
 
 Each config lists the overlay nodes with their IP and neighbours, and says which node is the bootstrapper, which flows each server serves (and the video file of each, from `ott/media/`) and which flows a client plays at startup:
@@ -103,7 +105,7 @@ Deploying writes to `/opt/ott`, `/usr/local/bin` and `/etc/bash.bashrc`, so it n
    sudo /opt/ott/run_node.sh all     # start the bootstrapper, then every other node in the config
    ```
 
-   `all` first checks the underlay routing. CORE sometimes fails to start OSPF on some routers, which leaves everything behind them unreachable, so `all` restarts routing on any router where `ospfd` is not running (`OSPF was not running on: ...`). It then waits up to 90 s until every node can reach the bootstrapper and prints `routing OK: every node reaches the bootstrapper`, or lists the nodes that still cannot. It ends with `26 logs, 26 processes (expected: 26 and 26)`. Running it again restarts everything.
+   `all` first checks the underlay routing. If Docker runs in WSL, the host firewall drops every packet between CORE nodes; `all` turns that filtering off (`the host firewall was filtering CORE's links`). CORE sometimes fails to start OSPF on some routers, which leaves everything behind them unreachable, so `all` restarts routing on any router where `ospfd` is not running (`OSPF was not running on: ...`). It then waits until every node can reach the bootstrapper (usually a few seconds, at most 60 s) and prints `routing OK: every node reaches the bootstrapper`, or lists the nodes that still cannot. It ends with `26 logs, 26 processes (expected: 26 and 26)`. Running it again restarts everything.
 
 3. Open the node consoles **after** the deploy. Each console shows its node's startup and then its live log.
 
@@ -134,7 +136,7 @@ Options: `--connect IP[:PORT]` (manual neighbours, no bootstrapper), `--metric h
 | Command | Effect |
 | --- | --- |
 | `routes` | Route table |
-| `peers` | Connected neighbours, RTT, missing neighbours |
+| `peers` | Connected neighbours, RTT (lowest of the last 4 samples, and the highest), missing neighbours |
 | `nodes` | Registered nodes (bootstrapper only) |
 | `play S/F` · `stop S/F` | Activate / deactivate a flow, e.g. `play S1/F1`. The node receives the video and logs its statistics |
 | `watch S/F` | Open a window playing the flow; add `--headless` to only print the frame rate (no display needed) |
@@ -270,7 +272,7 @@ Every ANNOUNCE carries the hop count and the delay summed along the path (RTT/2 
 sudo /opt/ott/run_node.sh all --metric delay
 S=$(ls -d /tmp/pycore.* | head -1)
 sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 80ms   # O7 logs "origin O8 -> O6"
-sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 1ms    # back to normal: O7 returns to O8
+sudo vcmd -c $S/n8 -- tc qdisc change dev eth1 root netem delay 5ms    # back to normal: O7 returns to O8
 ```
 
 `routes` on O7 shows the delay of each path. With C21 playing S1/F1, its `VIDEO` lines show the effect on the video itself: the delay rises when the link slows down and drops again once O7 moves to the faster path. The delay can also be set by editing the link in the CORE GUI.
