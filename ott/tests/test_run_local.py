@@ -2,7 +2,7 @@
 import json
 import pathlib
 
-from run_local import localise, node_args
+from run_local import linked, localise, node_args
 
 MAIN = pathlib.Path(__file__).resolve().parent.parent / "config" / "underlay_topology_config.json"
 
@@ -23,3 +23,9 @@ def test_nodes_find_the_bootstrapper_on_localhost():
                         "--metric", "delay"]
     assert args[args.index("--bootstrap") + 1] == "127.0.0.1:6000"
     assert args[-2:] == ["--play", "S1/F1"]
+
+
+def test_links_are_found_from_either_end():
+    cfg = json.loads(MAIN.read_text())
+    assert linked(cfg, "O8", "O7") and linked(cfg, "O7", "O8")
+    assert not linked(cfg, "O8", "C21") and not linked(cfg, "O8", "X1")

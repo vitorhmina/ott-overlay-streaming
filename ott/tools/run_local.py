@@ -12,6 +12,7 @@ Commands, typed here:
     ID COMMAND           send a console command to a node, e.g. O7 routes, C19 play S1/F1
     kill ID [clean]      crash a node (clean: leave with LEAVE)
     start ID             start it again
+    delay A B MS         slow the link between A and B by MS each way (0 to restore)
     watch ID S/F [--headless]   open a window playing a flow on a node
     logs on|off          show or hide the PING and VIDEO lines (always kept in the logs)
     quit
@@ -40,6 +41,13 @@ def localise(cfg, base):
     for i, info in enumerate(cfg["nodes"].values()):
         info["ip"], info["port"] = "127.0.0.1", base + 10 * i
     return cfg
+
+
+def linked(cfg, a, b):
+    """Are a and b neighbours? A link may be listed on either of its two nodes."""
+    nodes = cfg["nodes"]
+    return a in nodes and b in nodes and (b in nodes[a].get("neighbors", [])
+                                          or a in nodes[b].get("neighbors", []))
 
 
 def node_args(cfg, path, nid, metric):
@@ -169,6 +177,12 @@ def main():
                 print(__doc__.split("Commands, typed here:\n", 1)[1])
             elif head == "logs" and rest in (["on"], ["off"]):
                 run.show_all = rest == ["on"]
+            elif head == "delay" and len(rest) == 3 and linked(cfg, rest[0], rest[1]):
+                a, b, ms = rest
+                run.send(a, f"delay {b} {ms}")
+                run.send(b, f"delay {a} {ms}")
+            elif head == "delay":
+                print("usage: delay A B MS, where A and B are neighbours")
             elif head in ("kill", "start", "watch") and rest and rest[0] in cfg["nodes"]:
                 if head == "kill":
                     run.kill(rest[0], rest[1:] == ["clean"])

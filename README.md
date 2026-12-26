@@ -12,6 +12,8 @@ A node starts knowing only the bootstrapper, which reads the overlay config and 
 
 Each server announces its flows every 5 s. Announcements are flooded through the overlay, and every hop adds one hop and half the link's RTT, so each node learns the best upstream neighbour for each flow by hop count or by delay (`--metric hops|delay`). Other neighbours that announced the same flow are kept as alternatives. Routes stay inactive until a client asks for the flow: its `ACTIVATE` travels hop by hop back to the server, and each node on the way adds the sender to the route's destinations. If the upstream neighbour leaves or stops announcing, the node switches to an alternative.
 
+![One flow on part of the main topology: announcements flood out, activations come back, and the video follows the active routes](docs/routing.drawio.svg)
+
 A route table entry looks like this:
 
 ```text
@@ -85,12 +87,15 @@ Every node of the config runs as its own process on 127.0.0.1, with its own port
 O7 routes            route table on O7
 C19 play S1/F1       start a second client on S1/F1
 kill O8              crash O8 (O7 moves to O6); start O8 brings it back
+delay O8 O7 80       add 80 ms each way to the O8–O7 link; 0 removes it
 watch C21 S1/F1      open a window playing the flow on C21
 logs on              show the PING and VIDEO lines
 quit
 ```
 
-The logs are in `ott-local` in the system's temp folder, and `OTT_TMP=<that folder> python3 collect_results.py` summarises them. The links have no delay or loss here, so the delay metric picks the same routes as the hops metric; the delay test needs CORE.
+The links have no delay of their own here, so `delay` adds it: each end holds back what it sends on the link, video and control messages alike, so the heartbeats measure the higher RTT. To see the delay metric, start with `run_local.py --metric delay` and run `delay O8 O7 80`. O7 moves to O6 after about 15 s and C21's delay drops from about 100 ms back to 15 ms. Removing the delay doesn't move it back, since both paths are then about as fast and the hysteresis keeps the route.
+
+The logs are in `ott-local` in the system's temp folder, and `OTT_TMP=<that folder> python3 collect_results.py` summarises them.
 
 ### In CORE
 
@@ -165,5 +170,5 @@ ott/run_node.sh          node launcher and console commands
 ott/tools/run_local.py   runs a whole overlay on one machine, without CORE
 ott/setup.sh, deploy.sh  machine setup and deployment
 topologies/              CORE topologies
-docs/                    report (PDF and LaTeX source)
+docs/                    report (PDF and LaTeX source), routing diagram
 ```
