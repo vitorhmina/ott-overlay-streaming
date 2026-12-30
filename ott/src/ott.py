@@ -14,7 +14,8 @@ Routes: --serve FLOW[=FILE] (repeatable) announces a flow as its server and stre
     --metric hops|delay picks the route metric.
 
 Console commands: hello, peers, nodes (bootstrapper only), routes, video,
-                  play [S/F], stop [S/F], probe F (server only), quit
+                  play [S/F], stop [S/F], probe F (server only),
+                  delay NEIGHBOR MS (adds delay to the link, for tests on one machine), quit
 """
 import argparse
 import hashlib
@@ -122,10 +123,17 @@ def main():
                 parts = cmd.split()
                 flow = parts[1].rpartition("/")[2] if len(parts) > 1 else None
                 node.apply(node.router.new_pings(flow))
+            elif cmd.split()[:1] == ["delay"]:
+                parts = cmd.split()
+                try:
+                    node.set_link_delay(parts[1], float(parts[2]))
+                except (IndexError, ValueError):
+                    print("usage: delay NEIGHBOR MS (0 to remove)", flush=True)
             elif cmd == "quit":
                 break
             elif cmd:
-                print("commands: hello, peers, nodes, routes, video, play, stop, probe, quit", flush=True)
+                print("commands: hello, peers, nodes, routes, video, play, stop, probe, delay, quit",
+                      flush=True)
     except KeyboardInterrupt:
         pass
     node.leave()

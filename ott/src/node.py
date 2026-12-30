@@ -9,6 +9,8 @@ Ports: control on PORT (TCP), video on PORT+1 (UDP), local viewers (player.py) o
 127.0.0.1:PORT+2.
 """
 import collections
+import heapq
+import itertools
 import os
 import socket
 import struct
@@ -61,6 +63,13 @@ class Peer:
         self.lock = threading.Lock()
 
     def send(self, msg):
+        delay = self.node.link_delay.get(self.peer_id)
+        if delay:
+            self.node.later(delay, self._send_now, msg)
+        else:
+            self._send_now(msg)
+
+    def _send_now(self, msg):
         with self.lock:
             send_msg(self.sock, msg)
 
@@ -108,6 +117,11 @@ class Node:
         self.watch_only = set()           # (server, flow) activated by a viewer, not by 'play'
         self.counters = {}                # packets received and forwarded, frames played
         self.last_report = time.monotonic()
+        # Extra delay per neighbour, in seconds, on everything sent to it. Only for testing on
+        # one machine, where the links have no delay of their own ('delay' console command).
+        self.link_delay = {}
+        self._timers, self._timer_seq = [], itertools.count()
+        self._timer_cv = threading.Condition()
 
     def add_video(self, flow, path):
         """Serve FLOW, streaming the MJPEG file at path."""
@@ -121,6 +135,7 @@ class Node:
         threading.Thread(target=self._heartbeat_loop, daemon=True).start()
         threading.Thread(target=self._reconnect_loop, daemon=True).start()
         threading.Thread(target=self._route_loop, daemon=True).start()
+        threading.Thread(target=self._timer_loop, daemon=True).start()
         if self.bootstrapper:
             # the bootstrapper reads its own neighbors from the config
             for w in self.bootstrapper.warnings:
@@ -202,6 +217,30 @@ class Node:
                     send_msg(s, {"type": "LEAVE", "from": self.node_id})
             except OSError:
                 pass
+
+    # ---------- delayed sends ----------
+    def set_link_delay(self, peer_id, ms):
+        if ms > 0:
+            self.link_delay[peer_id] = ms / 1000
+        else:
+            self.link_delay.pop(peer_id, None)
+        log(self.node_id, f"link to {peer_id}: {ms:g} ms added delay")
+
+    def later(self, delay, fn, *args):
+        with self._timer_cv:
+            heapq.heappush(self._timers, (time.monotonic() + delay, next(self._timer_seq), fn, args))
+            self._timer_cv.notify()
+
+    def _timer_loop(self):
+        while True:
+            with self._timer_cv:
+                while not self._timers or self._timers[0][0] > time.monotonic():
+                    self._timer_cv.wait(self._timers[0][0] - time.monotonic() if self._timers else None)
+                _, _, fn, args = heapq.heappop(self._timers)
+            try:
+                fn(*args)
+            except OSError:
+                pass                  # the link closed meanwhile; its reader notices
 
     # ---------- client side ----------
     def _connected_to(self, target):
@@ -462,6 +501,11 @@ class Node:
         with self.lock:
             peer = next((p for p in self.peers if p.peer_id == dest and not p.transient), None)
         if peer is None or peer.data_port is None:
+            return
+        delay = self.link_delay.get(dest)
+        if delay:
+            for pkt in pkts:
+                self.later(delay, self.udp.sendto, pkt, (peer.addr[0], peer.data_port))
             return
         for pkt in pkts:
             try:
