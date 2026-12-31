@@ -147,6 +147,7 @@ def main():
     if not src.suffix:
         src = CONFIGS / f"{args.config}.json"
     cfg = localise(json.loads(src.read_text()), args.base_port)
+    args.logs = args.logs.resolve()  # the nodes run from another folder
     args.logs.mkdir(parents=True, exist_ok=True)
     for old in args.logs.glob("ott_*.log"):
         old.unlink()
