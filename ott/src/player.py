@@ -18,7 +18,7 @@ import time
 from messages import recv_exact, send_msg
 
 FRAME_LEN = struct.Struct("!I")
-SCALE = 2                         # window zoom, the test videos are small
+MIN_WIDTH = 512                   # smaller videos are enlarged, the test ones are 256 wide
 
 
 def frames(sock):
@@ -82,7 +82,8 @@ def window(sock, args, out):
                 if out:
                     out.write(jpeg)
                 im = Image.open(io.BytesIO(jpeg))
-                img = ImageTk.PhotoImage(im.resize((im.width * SCALE, im.height * SCALE)))
+                zoom = max(1, MIN_WIDTH // im.width)
+                img = ImageTk.PhotoImage(im.resize((im.width * zoom, im.height * zoom)))
                 label.config(image=img, width=img.width(), height=img.height())
                 label.image = img
                 count["n"] += 1
