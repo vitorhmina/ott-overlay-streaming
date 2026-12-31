@@ -116,9 +116,10 @@ def main():
                 key = node.router.resolve(parts[1] if len(parts) > 1 else None)
                 if key is None:
                     print("usage: play|stop SERVER/FLOW", flush=True)
+                elif parts[0] == "play":
+                    node.play(*key)
                 else:
-                    fn = node.router.play if parts[0] == "play" else node.router.stop
-                    node.apply(fn(*key))
+                    node.apply(node.router.stop(*key))
             elif cmd.split()[:1] == ["probe"]:
                 parts = cmd.split()
                 flow = parts[1].rpartition("/")[2] if len(parts) > 1 else None

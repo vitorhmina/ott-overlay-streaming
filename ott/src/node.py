@@ -255,7 +255,11 @@ class Node:
             return str(e)
         sock.settimeout(None)
         peer = self._add_peer(sock, (ip, port), target)
-        peer.send({"type": "HELLO", "from": self.node_id, "data_port": self.data_port})
+        try:
+            peer.send({"type": "HELLO", "from": self.node_id, "data_port": self.data_port})
+        except OSError as e:              # closed right after accepting: try again later
+            self.remove_peer(peer, "send error")
+            return str(e)
         return None
 
     def _reconnect_loop(self):
@@ -593,6 +597,11 @@ class Node:
             st["frames"], st["lost"], st["delay"], st["packets"] = 0, 0, 0.0, 0
 
     # ---------- local viewers (player.py) ----------
+    def play(self, server, flow):
+        """'play' command: the flow stays active even if a viewer that opened it closes."""
+        self.watch_only.discard((server, flow))
+        self.apply(self.router.play(server, flow))
+
     def _viewer_accept(self, srv):
         while True:
             conn, _ = srv.accept()
