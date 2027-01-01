@@ -80,4 +80,4 @@ docs/          usage, protocol and report
 
 ## About
 
-Built for the Network Services Engineering course of the MSc in Informatics Engineering at the University of Minho. The [full report](docs/ESR-TP2-PL2-G26-Rel.pdf) is in Portuguese.
+Built for the Network Services Engineering course of the MSc in Informatics Engineering at the University of Minho. The full report is available in [English](docs/ESR-TP2-PL2-G26-Rel-EN.pdf) and [Portuguese](docs/ESR-TP2-PL2-G26-Rel.pdf).
